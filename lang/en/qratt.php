@@ -69,6 +69,7 @@ $string['present'] = 'Present';
 $string['absent'] = 'Absent';
 $string['late'] = 'Late';
 $string['excused'] = 'Excused';
+$string['sick'] = 'Sick';
 
 // Messages
 $string['nomeetings'] = 'No meetings have been created yet.';
@@ -268,6 +269,8 @@ $string['lecturer_in_charge'] = 'Lecturer in Charge';
 
 // Events
 $string['eventcoursemoduleviewed'] = 'QR Attendance module viewed';
+$string['eventattendancetaken'] = 'Attendance recorded';
+$string['eventmeetingstatuschanged'] = 'Meeting status changed';
 
 // Privacy
 $string['privacy:metadata'] = 'The QR Attendance plugin stores attendance data for users.';
@@ -275,5 +278,73 @@ $string['privacy:metadata:qratt_attendance'] = 'Information about user attendanc
 $string['privacy:metadata:qratt_attendance:userid'] = 'The ID of the user whose attendance is being recorded.';
 $string['privacy:metadata:qratt_attendance:status'] = 'The attendance status of the user for the meeting.';
 $string['privacy:metadata:qratt_attendance:scantime'] = 'The time when the user scanned the QR code.';
+$string['privacy:metadata:qratt_attendance:ipaddress'] = 'The IP address from which the user scanned the QR code.';
 $string['privacy:metadata:qratt_attendance:timecreated'] = 'The time when the attendance record was created.';
 $string['privacy:metadata:qratt_attendance:timemodified'] = 'The time when the attendance record was last modified.';
+$string['privacy:metadata:qratt_meetings'] = 'Information about meetings and assigned teachers.';
+$string['privacy:metadata:qratt_meetings:teacherid'] = 'The ID of the teacher assigned to conduct the meeting.';
+
+// Version 2.0 additions
+$string['deletemeeting'] = 'Delete meeting';
+$string['intro'] = 'Description';
+$string['qrrefreshinterval'] = 'QR code refresh interval (seconds)';
+$string['qrrefreshinterval_desc'] = 'How often the QR code rotates automatically (10 to 300 seconds). Shorter intervals reduce QR sharing.';
+$string['qrrefreshintervalinfo'] = 'QR code refreshes automatically every {$a} seconds';
+$string['qrgraceperiod'] = 'QR rollover grace period (seconds)';
+$string['qrgraceperiod_desc'] = 'Additional seconds after QR rotation during which the previous token is still accepted (0 to 30 seconds).';
+$string['autocloseminutes'] = 'Auto-close active meetings (minutes)';
+$string['autocloseminutes_desc'] = 'Automatically end active meetings after this many minutes (0 to disable).';
+$string['defaultallowedsubnet'] = 'Default allowed network subnet';
+$string['defaultallowedsubnet_desc'] = 'Optional comma-separated list of IP addresses or CIDR subnets allowed to scan QR codes globally (e.g., 192.168.1.0/24).';
+$string['allowedsubnet'] = 'Allowed network subnet';
+$string['allowedsubnet_help'] = 'Optional comma-separated list of IP addresses or CIDR subnets (e.g., 10.0.0.0/8, 192.168.1.0/24) allowed to scan QR codes for this activity. Leave empty to use site default.';
+$string['error:subnetdenied'] = 'Attendance scanning is not permitted from your current network address.';
+$string['error:qrlibrarymissing'] = 'Local QR code generator library is not available.';
+$string['error:invalidmeetingnumber'] = 'Meeting number must be a positive integer.';
+$string['error:invalidmeetingcount'] = 'Number of meetings must be between 1 and 100.';
+$string['liveattendancecount'] = 'Students scanned';
+$string['qrdetectedredirecting'] = 'QR Code detected! Redirecting...';
+$string['camerarequired'] = 'Camera access required. Please allow camera permission and refresh the page.';
+$string['scannerlibrarymissing'] = 'Camera scanner library is not bundled. Please use manual URL entry below or scan with your phone camera.';
+$string['bulkaddmeetings'] = 'Bulk add meetings';
+$string['startmeetingnumber'] = 'Starting meeting number';
+$string['numberofmeetings'] = 'Number of meetings to create';
+$string['topicprefix'] = 'Topic prefix';
+$string['firstmeetingdate'] = 'First meeting date and time';
+$string['meetinginterval'] = 'Repeat interval';
+$string['intervaldaily'] = 'Daily (every 1 day)';
+$string['intervalweekly'] = 'Weekly (every 7 days)';
+$string['intervalbiweekly'] = 'Bi-weekly (every 14 days)';
+$string['bulkmeetingscreated'] = 'Created {$a->created} meetings ({$a->skipped} skipped because meeting number already existed).';
+$string['resetattendance'] = 'Delete all student attendance records';
+$string['resetmeetings'] = 'Delete all meetings';
+$string['taskcloseexpiredmeetings'] = 'Auto-close expired active QR attendance meetings';
+$string['downloadreportas'] = 'Download report data as';
+
+// Version 2.2 additions (UI/UX, Completion, Status Management)
+$string['pauserotation'] = 'Pause Rotation';
+$string['resumerotation'] = 'Resume Rotation';
+$string['confirmendmeeting'] = 'Are you sure you want to end this active meeting? Students will no longer be able to scan.';
+$string['recentcheckins'] = 'Recent Check-ins';
+$string['nocheckinsyet'] = 'No students have scanned yet.';
+$string['attendancebelowthreshold'] = 'Warning: Your current attendance ({$a->current}%) is below the required {$a->required}% threshold.';
+$string['searchstudents'] = 'Search students by name or email...';
+$string['unsavedchanges'] = 'Unsaved changes';
+$string['manualentrytoggle'] = 'Camera not working? Enter QR URL manually';
+$string['scanagain'] = 'Scan Again';
+$string['filteratrisk'] = 'Show At-Risk students only (< {$a}%)';
+$string['applyfilter'] = 'Apply';
+$string['attendancetrendchart'] = 'Attendance Rate by Meeting (%)';
+$string['switchlandscape'] = 'Switch to Landscape';
+$string['switchportrait'] = 'Switch to Portrait';
+$string['inksavermode'] = 'Toggle B&W Ink Saver';
+$string['completionattendancegroup'] = 'Require attendance percentage';
+$string['completionattendance'] = 'Student must achieve at least this attendance percentage (%)';
+$string['completiondetail:attendance'] = 'Achieve at least {$a}% attendance';
+$string['managestatuses'] = 'Manage Attendance Statuses';
+$string['managestatuses_desc'] = 'Customize attendance status descriptions, Gradebook weights (0.00 to 1.00), sort order, and visibility.';
+$string['managestatuses_link'] = 'Open Attendance Statuses Manager';
+$string['statusesupdated'] = 'Attendance statuses updated successfully.';
+$string['statusvalue'] = 'Status Code';
+$string['gradeweight'] = 'Grade Weight (0.00–1.00)';
+$string['sortorder'] = 'Sort Order';

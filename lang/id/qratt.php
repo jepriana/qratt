@@ -69,6 +69,7 @@ $string['present'] = 'Hadir';
 $string['absent'] = 'Tidak hadir';
 $string['late'] = 'Terlambat';
 $string['excused'] = 'Izin';
+$string['sick'] = 'Sakit';
 
 // Messages
 $string['nomeetings'] = 'Belum ada pertemuan yang dibuat.';
@@ -268,6 +269,8 @@ $string['lecturer_in_charge'] = 'Dosen Pengampu';
 
 // Events
 $string['eventcoursemoduleviewed'] = 'Modul Presensi QR dilihat';
+$string['eventattendancetaken'] = 'Kehadiran dicatat';
+$string['eventmeetingstatuschanged'] = 'Status pertemuan diubah';
 
 // Privacy
 $string['privacy:metadata'] = 'Plugin Presensi QR menyimpan data kehadiran untuk pengguna.';
@@ -275,5 +278,73 @@ $string['privacy:metadata:qratt_attendance'] = 'Informasi tentang kehadiran peng
 $string['privacy:metadata:qratt_attendance:userid'] = 'ID pengguna yang kehadirannya sedang dicatat.';
 $string['privacy:metadata:qratt_attendance:status'] = 'Status kehadiran pengguna untuk pertemuan.';
 $string['privacy:metadata:qratt_attendance:scantime'] = 'Waktu ketika pengguna memindai kode QR.';
+$string['privacy:metadata:qratt_attendance:ipaddress'] = 'Alamat IP saat pengguna memindai kode QR.';
 $string['privacy:metadata:qratt_attendance:timecreated'] = 'Waktu ketika catatan kehadiran dibuat.';
 $string['privacy:metadata:qratt_attendance:timemodified'] = 'Waktu ketika catatan kehadiran terakhir dimodifikasi.';
+$string['privacy:metadata:qratt_meetings'] = 'Informasi tentang pertemuan dan dosen yang ditugaskan.';
+$string['privacy:metadata:qratt_meetings:teacherid'] = 'ID dosen yang ditugaskan mengajar pada pertemuan tersebut.';
+
+// Version 2.0 additions
+$string['deletemeeting'] = 'Hapus pertemuan';
+$string['intro'] = 'Deskripsi';
+$string['qrrefreshinterval'] = 'Interval penyegaran kode QR (detik)';
+$string['qrrefreshinterval_desc'] = 'Seberapa sering kode QR berputar secara otomatis (10 hingga 300 detik). Interval lebih singkat mengurangi penyalahgunaan QR.';
+$string['qrrefreshintervalinfo'] = 'Kode QR disegarkan otomatis setiap {$a} detik';
+$string['qrgraceperiod'] = 'Masa tenggang rotasi QR (detik)';
+$string['qrgraceperiod_desc'] = 'Detik tambahan setelah rotasi QR di mana token sebelumnya masih diterima (0 hingga 30 detik).';
+$string['autocloseminutes'] = 'Tutup otomatis pertemuan aktif (menit)';
+$string['autocloseminutes_desc'] = 'Akhiri pertemuan aktif secara otomatis setelah durasi ini dalam menit (0 untuk menonaktifkan).';
+$string['defaultallowedsubnet'] = 'Subnet jaringan default yang diizinkan';
+$string['defaultallowedsubnet_desc'] = 'Daftar alamat IP atau subnet CIDR yang dipisahkan koma yang diizinkan memindai kode QR secara global (misalnya: 192.168.1.0/24).';
+$string['allowedsubnet'] = 'Subnet jaringan yang diizinkan';
+$string['allowedsubnet_help'] = 'Daftar alamat IP atau subnet CIDR yang dipisahkan koma (misalnya: 10.0.0.0/8, 192.168.1.0/24) yang diizinkan memindai kode QR untuk aktivitas ini. Kosongkan untuk menggunakan pengaturan situs.';
+$string['error:subnetdenied'] = 'Pemindaian kehadiran tidak diizinkan dari alamat jaringan Anda saat ini.';
+$string['error:qrlibrarymissing'] = 'Pustaka pembuat kode QR lokal tidak tersedia.';
+$string['error:invalidmeetingnumber'] = 'Nomor pertemuan harus berupa bilangan bulat positif.';
+$string['error:invalidmeetingcount'] = 'Jumlah pertemuan harus antara 1 dan 100.';
+$string['liveattendancecount'] = 'Mahasiswa telah memindai';
+$string['qrdetectedredirecting'] = 'Kode QR terdeteksi! Mengalihkan...';
+$string['camerarequired'] = 'Akses kamera diperlukan. Harap izinkan akses kamera lalu muat ulang halaman.';
+$string['scannerlibrarymissing'] = 'Pustaka pemindai kamera belum tersedia secara lokal. Gunakan entri URL manual di bawah atau pindai dengan kamera ponsel Anda.';
+$string['bulkaddmeetings'] = 'Tambah pertemuan massal';
+$string['startmeetingnumber'] = 'Nomor pertemuan awal';
+$string['numberofmeetings'] = 'Jumlah pertemuan yang dibuat';
+$string['topicprefix'] = 'Awalan topik';
+$string['firstmeetingdate'] = 'Tanggal dan waktu pertemuan pertama';
+$string['meetinginterval'] = 'Interval pengulangan';
+$string['intervaldaily'] = 'Harian (setiap 1 hari)';
+$string['intervalweekly'] = 'Mingguan (setiap 7 hari)';
+$string['intervalbiweekly'] = 'Dua mingguan (setiap 14 hari)';
+$string['bulkmeetingscreated'] = 'Berhasil membuat {$a->created} pertemuan ({$a->skipped} dilewati karena nomor pertemuan sudah ada).';
+$string['resetattendance'] = 'Hapus semua catatan kehadiran mahasiswa';
+$string['resetmeetings'] = 'Hapus semua pertemuan';
+$string['taskcloseexpiredmeetings'] = 'Tutup otomatis pertemuan presensi QR yang kedaluwarsa';
+$string['downloadreportas'] = 'Unduh data laporan sebagai';
+
+// Version 2.2 additions (UI/UX, Completion, Status Management)
+$string['pauserotation'] = 'Jeda Rotasi';
+$string['resumerotation'] = 'Lanjutkan Rotasi';
+$string['confirmendmeeting'] = 'Apakah Anda yakin ingin mengakhiri pertemuan aktif ini? Mahasiswa tidak akan dapat memindai lagi.';
+$string['recentcheckins'] = 'Check-in Terbaru';
+$string['nocheckinsyet'] = 'Belum ada mahasiswa yang memindai.';
+$string['attendancebelowthreshold'] = 'Peringatan: Persentase kehadiran Anda saat ini ({$a->current}%) berada di bawah batas minimal {$a->required}%.';
+$string['searchstudents'] = 'Cari mahasiswa berdasarkan nama atau email...';
+$string['unsavedchanges'] = 'Perubahan belum disimpan';
+$string['manualentrytoggle'] = 'Kamera bermasalah? Masukkan URL QR secara manual';
+$string['scanagain'] = 'Pindai Lagi';
+$string['filteratrisk'] = 'Tampilkan mahasiswa berisiko saja (< {$a}%)';
+$string['applyfilter'] = 'Terapkan';
+$string['attendancetrendchart'] = 'Tingkat Kehadiran per Pertemuan (%)';
+$string['switchlandscape'] = 'Ubah ke Lanskap';
+$string['switchportrait'] = 'Ubah ke Potret';
+$string['inksavermode'] = 'Mode Hemat Tinta (Hitam-Putih)';
+$string['completionattendancegroup'] = 'Wajibkan persentase kehadiran';
+$string['completionattendance'] = 'Mahasiswa harus mencapai minimal persentase kehadiran ini (%)';
+$string['completiondetail:attendance'] = 'Capai minimal {$a}% kehadiran';
+$string['managestatuses'] = 'Kelola Status Presensi';
+$string['managestatuses_desc'] = 'Sesuaikan deskripsi status presensi, bobot nilai Gradebook (0.00 hingga 1.00), urutan tampilan, dan visibilitas.';
+$string['managestatuses_link'] = 'Buka Pengelola Status Presensi';
+$string['statusesupdated'] = 'Status presensi berhasil diperbarui.';
+$string['statusvalue'] = 'Kode Status';
+$string['gradeweight'] = 'Bobot Nilai (0.00–1.00)';
+$string['sortorder'] = 'Urutan';

@@ -1,162 +1,120 @@
-# QR Attendance Plugin for Moodle
+# QR Attendance (`mod_qratt`) for Moodle
 
-A Moodle activity module that allows lecturers to take student attendance using QR codes.
+[![Moodle Plugin CI](https://github.com/jepriana/qratt/actions/workflows/moodle-ci.yml/badge.svg)](https://github.com/jepriana/qratt/actions/workflows/moodle-ci.yml)
+[![Release](https://img.shields.io/github/v/release/jepriana/qratt)](https://github.com/jepriana/qratt/releases)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-## Features
+A Moodle 4.5+ activity module that enables lecturers to record and manage student attendance using rotating, cryptographically signed QR codes generated locally on the Moodle server.
 
-- **Meeting Management**: Create and manage multiple meetings within a single QR Attendance activity
-- **QR Code Generation**: Dynamic QR codes that refresh every 60 seconds for security
-- **Automatic Attendance Tracking**: Students scan QR codes to automatically mark their attendance
-- **Multiple Attendance Statuses**: Support for Present, Absent, Late, and Excused statuses
-- **Professional Reports**: Comprehensive student and teacher reports with institution branding
-- **Institution Management**: Complete institution information with logo and contact details
-- **Course Information**: Enhanced course data including semester, department, lecturer details
-- **Print-Ready Reports**: Professional A4-formatted reports with auto-print functionality
-- **Real-time Updates**: QR codes automatically refresh to prevent unauthorized sharing
-- **CSV Export**: Download attendance reports in CSV format
-- **Multi-language Support**: Available in English and Indonesian
-- **Manual Override**: Lecturers can manually change student attendance status
+## Key Features
+
+- **Local Rotating QR Codes (Zero External Dependencies):** Generates QR codes locally as inline SVG using Moodle's bundled `core_qrcode` library with HMAC-SHA256 tokens, configurable rotation interval (`10–300` seconds, default `30s`), and a rollover grace period (`5s`).
+- **Seamless Fullscreen AJAX Display:** QR codes rotate automatically via Moodle External Web Service (`mod_qratt_get_qr_code`) without exiting fullscreen mode, displaying a live scanned student counter (`scanned / total`).
+- **Flexible Meeting Management:** Create individual meetings or bulk-generate recurring sessions (daily, weekly, bi-weekly) with dynamic meeting numbering, per-meeting teacher assignment, active/late timing (`activeduration`), and scheduled auto-close for forgotten sessions.
+- **Anti-Proxy & Security Controls:** Optional IP/CIDR subnet restriction per activity or site-wide, IP audit logging, capability-based access control, and CSRF/XSS protection.
+- **Full Moodle Integration:**
+  - **Gradebook Sync** using status weights from `qratt_statuses` (`Present: 1.0`, `Late: 0.5`, `Absent/Excused: 0.0`).
+  - **Groups Support** across manual attendance and all report views.
+  - **Backup & Restore** (`backup/moodle2`).
+  - **GDPR Privacy API** (`classes/privacy/provider.php`).
+  - **Moodle Events & Course Reset** (`qratt_reset_userdata`).
+- **Comprehensive Reporting & Exports:**
+  - Web reports (Overview, By Meeting, By Student) with unified percentage calculation `(present + late) / (total - excused) * 100`.
+  - Native Moodle Dataformat exports (**CSV, Excel `.xlsx`, ODS, JSON**).
+  - Print-ready A4 **Student Attendance Report** and **Lecture Teaching Report** with configurable institution branding and logo.
+- **Multi-language Support:** Full English (`en`) and Indonesian (`id`) language packs.
+
+## Screenshots
+
+### Live Rotating QR Code Display
+![Live Rotating QR Code Display](docs/screenshots/01-qr-display-live.png)
+
+### Meetings Management
+![Meetings Management](docs/screenshots/02-meetings-management.png)
+
+### Student Overview & Mobile Check-in
+![Student Overview & Mobile Check-in](docs/screenshots/03-student-scan-overview.png)
+
+### Reports, Multi-Format Export & Printable A4 Reports
+![Reports, Multi-Format Export & Printable A4 Reports](docs/screenshots/04-reports-and-print.png)
 
 ## Requirements
 
-- Moodle 4.5 or higher
-- PHP 7.4 or higher
-- MySQL/PostgreSQL database
+- **Moodle:** 4.5 or higher (`2024100700`)
+- **PHP:** 8.1 or higher (8.2 / 8.3 recommended)
+- **Database:** PostgreSQL, MySQL, or MariaDB
 
 ## Installation
 
-1. Download or clone this repository
-2. Copy the `qratt` folder to your Moodle's `/mod/` directory
-3. Navigate to Site Administration > Notifications in your Moodle instance
-4. Follow the installation prompts to install the plugin
-5. The plugin will create the necessary database tables automatically
+### From Release ZIP (Recommended)
+1. Download the latest `mod_qratt_vX.Y.Z.zip` from [GitHub Releases](https://github.com/jepriana/qratt/releases) or the Moodle Plugins Directory.
+2. In Moodle, go to **Site administration > Plugins > Install plugins** and upload the ZIP file.
+3. Follow the on-screen upgrade prompts.
 
-## Usage
+### Manual Installation
+1. Clone or extract into `<moodle_root>/mod/qratt`:
+   ```bash
+   git clone https://github.com/jepriana/qratt.git /path/to/moodle/mod/qratt
+   ```
+2. Visit **Site administration > Notifications** (or run `php admin/cli/upgrade.php`).
 
-### For Lecturers
-
-1. **Create QR Attendance Activity**:
-   - Go to your course
-   - Turn editing on
-   - Add activity → QR Attendance
-   - Fill in the activity name and description
-
-2. **Add Meetings**:
-   - Click on the QR Attendance activity
-   - Go to the "Meetings" tab
-   - Click "Add meeting"
-   - Enter meeting number, topic, and date
-
-3. **Activate Meeting**:
-   - In the meetings list, click "Activate" for the meeting you want to start
-   - This will activate the QR code generation
-
-4. **Display QR Code**:
-   - Click "Show QR Code" for an active meeting
-   - Display this QR code to students in the classroom
-   - The QR code refreshes every 60 seconds automatically
-
-5. **End Meeting**:
-   - Click "End meeting" when the session is over
-   - Students can no longer scan the QR code after this
-
-6. **View Reports**:
-   - Go to the "Reports" tab to view attendance data
-   - Choose from overview, by meeting, or by student reports
-   - Download CSV reports if needed
-
-### For Students
-
-1. **Join Course**: Ensure you are enrolled in the course
-2. **Scan QR Code**: When the lecturer displays the QR code, scan it with any QR code reader
-3. **Automatic Attendance**: Your attendance will be automatically marked as Present or Late
-4. **View Status**: Check your attendance status in the QR Attendance activity
-
-## Database Schema
-
-The plugin creates four main tables:
-
-- `qratt`: Main QR Attendance instances
-- `qratt_meetings`: Individual meetings within each instance
-- `qratt_attendance`: Student attendance records
-- `qratt_statuses`: Attendance status definitions
-
-## Attendance Statuses
-
-1. **Present**: Student scanned QR code within the allowed time
-2. **Late**: Student scanned QR code after the late threshold (15 minutes)
-3. **Absent**: Student did not scan the QR code
-4. **Excused**: Manually set by lecturer for excused absences
-
-## Security Features
-
-- QR codes expire every 60 seconds
-- Unique tokens prevent QR code sharing
-- Course enrollment verification
-- Capability-based access control
-- Session validation
+### Optional: Offline Camera Scanner Library
+The in-browser camera scanner (`scanner.php`) works with a locally bundled copy of `html5-qrcode` (v2.3.8). To enable it offline, place `html5-qrcode.min.js` at `mod/qratt/js/html5-qrcode.min.js`. Without it, students can scan directly with their phone's native camera app or use the manual URL fallback.
 
 ## Configuration
 
-The plugin uses several constants that can be customized:
+Navigate to **Site administration > Plugins > Activity modules > QR Attendance**:
 
-- QR code refresh interval: 60 seconds (hardcoded)
-- Late threshold: 15 minutes after meeting start
-- Attendance statuses: Present (1), Absent (2), Late (3), Excused (4)
+| Setting | Default | Description |
+| --- | --- | --- |
+| QR Code Encryption Key | Auto-generated 64-hex secret | HMAC-SHA256 secret key for signing tokens. |
+| QR Code Refresh Interval | `30` seconds | Rotation interval (`10–300` seconds). |
+| QR Rollover Grace Period | `5` seconds | Grace window accepting the immediately previous token (`0–30` seconds). |
+| Auto-close Active Meetings | `180` minutes | Automatically closes forgotten active sessions (`0` to disable). |
+| Default Allowed Subnet | Empty | Optional global IP/CIDR allowlist (e.g., `192.168.1.0/24`). |
+| Institution Details & Logo | Empty | Branding header/footer options for printable A4 reports. |
 
-## File Structure
+## Development & Testing
 
-```
-qratt/
-├── db/
-│   ├── access.php          # Capability definitions
-│   ├── install.php         # Installation script
-│   └── install.xml         # Database schema
-├── lang/
-│   ├── en/qratt.php       # English language strings
-│   └── id/qratt.php       # Indonesian language strings
-├── lib.php                 # Main library functions
-├── mod_form.php           # Activity creation form
-├── version.php            # Plugin version information
-├── view.php               # Main view page
-├── meetings.php           # Meeting management
-├── qrcode.php            # QR code display
-├── scan.php              # QR code scanning endpoint
-├── reports.php           # Attendance reports
-└── README.md             # This file
+### Running PHPUnit Tests
+```bash
+cd /path/to/moodle
+php vendor/bin/phpunit mod/qratt/tests/
 ```
 
-## Development
+### Building a Moodle-Compliant Release ZIP Locally
+```bash
+./scripts/build-release-zip.sh
+# Output: dist/mod_qratt_v2.0.0.zip (extracts to qratt/)
+```
 
-### Adding New Languages
+## CI/CD & Publishing to Moodle Marketplace (Moodle Plugins Directory)
 
-1. Create a new folder in `lang/` with the language code
-2. Copy `lang/en/qratt.php` to the new folder
-3. Translate all strings in the new file
+This repository includes two GitHub Actions workflows:
 
-### Customizing QR Code Generation
+1. **`.github/workflows/moodle-ci.yml`** — Runs PHP syntax lint, XML validation, EN/ID language string parity checks, and `moodle-plugin-ci` (`phplint`, `validate`, `savepoints`, `phpunit`, `codechecker`) on every push and pull request.
+2. **`.github/workflows/release-and-deploy.yml`** — Triggered when pushing a version tag matching `v*.*.*` (e.g., `v2.0.0`) or via manual `workflow_dispatch`:
+   - Verifies the Git tag matches `$plugin->release` in `version.php`.
+   - Builds `dist/mod_qratt_vX.Y.Z.zip` (with `qratt/` root directory) and SHA256 checksum.
+   - Extracts release notes from `CHANGELOG.md` and creates a GitHub Release with attached assets.
+   - Publishes the new version automatically to the **Moodle Plugins Directory** via `https://moodle.org/webservice/rest/server.php` (`local_plugins_add_version`).
 
-The plugin currently uses an online QR code service. For production use, consider:
-- Installing a local QR code library
-- Implementing offline QR code generation
-- Adding QR code customization options
-
-### Extending Attendance Statuses
-
-To add new attendance statuses:
-1. Update the constants in `lib.php`
-2. Add new status records in `db/install.php`
-3. Update language strings
-4. Modify status handling in relevant files
-
-## Support
-
-For support and bug reports, please create an issue in the project repository.
+### Setup Required for Auto-Deploy to Moodle.org
+1. Register `mod_qratt` once in the [Moodle Plugins Directory](https://moodle.org/plugins/).
+2. On `moodle.org`, open **Plugins > API access** and copy your personal Web Service token.
+3. In your GitHub repository, go to **Settings > Secrets and variables > Actions** and add a repository secret:
+   - Name: `MOODLE_ORG_TOKEN`
+   - Value: `<your moodle.org API token>`
+4. Update `version.php` (`$plugin->version`, `$plugin->release`) and `CHANGELOG.md`, then tag and push:
+   ```bash
+   git tag v2.0.0
+   git push origin v2.0.0
+   ```
 
 ## License
 
-This plugin is licensed under the GNU GPL v3 or later.
+This plugin is licensed under the [GNU GPL v3 or later](LICENSE).
 
 ## Credits
 
-Developed by the QR Attendance Team for Moodle 4.5+.
+Developed by the QR Attendance Team (**I Wayan Jepriana**).

@@ -52,6 +52,7 @@ class unit_test extends \advanced_testcase {
         $this->assertTrue(qratt_supports(FEATURE_BACKUP_MOODLE2));
         $this->assertTrue(qratt_supports(FEATURE_GRADE_HAS_GRADE));
         $this->assertTrue(qratt_supports(FEATURE_GROUPS));
+        $this->assertTrue(qratt_supports(FEATURE_COMPLETION_HAS_RULES));
 
         // Test unsupported features
         $this->assertFalse(qratt_supports(FEATURE_COMPLETION_TRACKS_VIEWS));
@@ -212,31 +213,29 @@ class unit_test extends \advanced_testcase {
         $this->assertStringContainsString('meeting=' . $meetingid, $qrcode);
 
         // Verify token is MD5 hash (32 characters)
-        preg_match('/token=([a-f0-9]{32})/', $qrcode, $matches);
+        preg_match('/token=([a-f0-9]{64})/', $qrcode, $matches);
         $this->assertNotEmpty($matches);
-        $this->assertEquals(32, strlen($matches[1]));
+        $this->assertEquals(64, strlen($matches[1]));
     }
 
     /**
      * Test qratt_get_encryption_key function
      */
     public function test_qratt_get_encryption_key() {
-        global $CFG;
         $this->resetAfterTest(true);
 
-        // Test with custom encryption key
+        // Test with custom encryption key.
         set_config('encryptionkey', 'test_custom_key', 'mod_qratt');
         $key = qratt_get_encryption_key();
         $this->assertEquals('test_custom_key', $key);
 
-        // Test fallback to password salt
+        // Test auto-generation of a 64-character random hex secret when empty.
         set_config('encryptionkey', '', 'mod_qratt');
         $key = qratt_get_encryption_key();
-        if (isset($CFG->passwordsaltmain)) {
-            $this->assertEquals($CFG->passwordsaltmain, $key);
-        } else {
-            $this->assertEquals('qratt_default_salt', $key);
-        }
+        $this->assertEquals(64, strlen($key));
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $key);
+        // Subsequent calls return the same persisted secret.
+        $this->assertEquals($key, qratt_get_encryption_key());
     }
 
     /**
@@ -322,13 +321,13 @@ class unit_test extends \advanced_testcase {
         // Get statistics
         $stats = qratt_get_user_statistics($qrattid, $user->id);
 
-        // Verify statistics
+        // Verify statistics: (2 present + 1 late) / (5 total - 1 excused) * 100 = 75.0%.
         $this->assertEquals(5, $stats['total']);
         $this->assertEquals(2, $stats['present']);
         $this->assertEquals(1, $stats['late']);
         $this->assertEquals(1, $stats['excused']);
         $this->assertEquals(1, $stats['absent']);
-        $this->assertEquals(40.0, $stats['percentage']); // 2/5 * 100 = 40%
+        $this->assertEquals(75.0, $stats['percentage']);
     }
 
     /**
@@ -337,12 +336,12 @@ class unit_test extends \advanced_testcase {
     public function test_qratt_get_institution_info() {
         $this->resetAfterTest(true);
 
-        // Set institution configuration
+        // Set institution configuration.
         set_config('institutionname', 'Test University', 'mod_qratt');
         set_config('institutionaddress', '123 Test Street', 'mod_qratt');
         set_config('institutionphone', '123-456-7890', 'mod_qratt');
         set_config('institutionfax', '098-765-4321', 'mod_qratt');
-        set_config('includeinstitutioninfo', 1, 'mod_qratt');
+        set_config('includeaddressinreports', 1, 'mod_qratt');
         set_config('includelogoinreports', 1, 'mod_qratt');
 
         $info = qratt_get_institution_info();

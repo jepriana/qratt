@@ -1,0 +1,48 @@
+{{!
+    @template mod_qratt/mobile_view_page
+    Ionic view template for the official Moodle Mobile App.
+}}
+<ion-card>
+    <ion-card-header>
+        <ion-card-title>{{name}}</ion-card-title>
+    </ion-card-header>
+    <ion-card-content>
+        {{#hasactive}}
+        <ion-button expand="block" color="success" href="{{scannerurl}}" core-link>
+            {{ 'plugin.mod_qratt.scanqrcode' | translate }}
+        </ion-button>
+        {{/hasactive}}
+        {{^hasactive}}
+        <p>{{ 'plugin.mod_qratt.noactivemeetings' | translate }}</p>
+        {{/hasactive}}
+    </ion-card-content>
+</ion-card>
+
+<ion-card>
+    <ion-card-header>
+        <ion-card-subtitle>{{ 'plugin.mod_qratt.overview' | translate }}</ion-card-subtitle>
+        <ion-card-title>{{stats.percentage}}%</ion-card-title>
+    </ion-card-header>
+    <ion-list>
+        <ion-item>
+            <ion-label>{{ 'plugin.mod_qratt.present' | translate }}</ion-label>
+            <ion-badge slot="end" color="success">{{stats.present}}</ion-badge>
+        </ion-item>
+        <ion-item>
+            <ion-label>{{ 'plugin.mod_qratt.late' | translate }}</ion-label>
+            <ion-badge slot="end" color="warning">{{stats.late}}</ion-badge>
+        </ion-item>
+        <ion-item>
+            <ion-label>{{ 'plugin.mod_qratt.excused' | translate }}</ion-label>
+            <ion-badge slot="end" color="tertiary">{{stats.excused}}</ion-badge>
+        </ion-item>
+        <ion-item>
+            <ion-label>{{ 'plugin.mod_qratt.sick' | translate }}</ion-label>
+            <ion-badge slot="end" color="primary">{{stats.sick}}</ion-badge>
+        </ion-item>
+        <ion-item>
+            <ion-label>{{ 'plugin.mod_qratt.absent' | translate }}</ion-label>
+            <ion-badge slot="end" color="danger">{{stats.absent}}</ion-badge>
+        </ion-item>
+    </ion-list>
+</ion-card>

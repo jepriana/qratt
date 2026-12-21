@@ -135,35 +135,27 @@ class integration_workflow_test extends \advanced_testcase {
      * Test QR token validation with expiry
      */
     public function test_qr_token_validation() {
-        global $CFG;
         $this->resetAfterTest(true);
 
         $meetingid = 123;
-        $expiry = time() + 60;
-        $salt = qratt_get_encryption_key();
+        $now = time();
+        $expiry = $now + 30;
 
-        // Generate valid token
-        $validtoken = md5($meetingid . $expiry . $salt);
+        // Generate valid HMAC-SHA256 token via qr_service.
+        $validtoken = \mod_qratt\local\qr_service::generate_token($meetingid, $expiry);
         $qrcode = qratt_generate_qr_code($meetingid, $expiry);
-        
-        // Verify token is in QR code
+
+        // Verify token is in QR code.
         $this->assertStringContainsString($validtoken, $qrcode);
 
-        // Test token validation for different time windows (as in scan.php)
-        $found = false;
-        for ($i = 0; $i <= 2; $i++) {
-            $checktimestamp = $expiry - ($i * 60);
-            $checktoken = md5($meetingid . $checktimestamp . $salt);
-            if (hash_equals($validtoken, $checktoken)) {
-                $found = true;
-                break;
-            }
-        }
-        $this->assertTrue($found);
+        // Verify token validation via qr_service::verify_token.
+        $meeting = (object)['id' => $meetingid, 'qrexpiry' => $expiry];
+        $result = \mod_qratt\local\qr_service::verify_token($meeting, $validtoken, $now + 10);
+        $this->assertTrue($result['valid']);
 
-        // Test invalid token
-        $invalidtoken = md5('invalid' . $expiry . $salt);
-        $this->assertNotEquals($validtoken, $invalidtoken);
+        // Test invalid token.
+        $invalidresult = \mod_qratt\local\qr_service::verify_token($meeting, str_repeat('0', 64), $now + 10);
+        $this->assertFalse($invalidresult['valid']);
     }
 
     /**

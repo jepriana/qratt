@@ -15,16 +15,17 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Meeting management and overview for QR Attendance
+ * Meeting management and manual attendance for QR Attendance.
  *
  * @package    mod_qratt
  * @copyright  2025 QR Attendance Team (I Wayan Jepriana)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-require_once(dirname(dirname(dirname(__FILE__))).'/config.php');
-require_once(dirname(__FILE__).'/lib.php');
-require_once($CFG->libdir.'/formslib.php');
+require_once(dirname(dirname(dirname(__FILE__))) . '/config.php');
+require_once(dirname(__FILE__) . '/lib.php');
+require_once($CFG->libdir . '/formslib.php');
+require_once($CFG->libdir . '/completionlib.php');
 
 $id = required_param('id', PARAM_INT);
 $action = optional_param('action', 'list', PARAM_ALPHA);
@@ -42,258 +43,330 @@ require_capability('mod/qratt:manage', $context);
 $PAGE->set_url('/mod/qratt/meetings.php', array('id' => $cm->id));
 $PAGE->set_title(format_string($qratt->name));
 $PAGE->set_heading(format_string($course->fullname));
+$PAGE->set_context($context);
 
-// Handle actions
-if ($action == 'activate' && $meetingid) {
+// Handle activate action.
+if ($action === 'activate' && $meetingid) {
     require_sesskey();
     $meeting = $DB->get_record('qratt_meetings', array('id' => $meetingid, 'qrattid' => $qratt->id), '*', MUST_EXIST);
-    
-    if ($meeting->status == QRATT_MEETING_INACTIVE) {
-        // Deactivate any currently active meetings
-        $DB->set_field('qratt_meetings', 'status', QRATT_MEETING_ENDED, 
-                      array('qrattid' => $qratt->id, 'status' => QRATT_MEETING_ACTIVE));
-        
-        // Activate this meeting
+
+    if ((int)$meeting->status === QRATT_MEETING_INACTIVE) {
+        $now = time();
+        $DB->set_field('qratt_meetings', 'status', QRATT_MEETING_ENDED,
+            array('qrattid' => $qratt->id, 'status' => QRATT_MEETING_ACTIVE));
+
         $meeting->status = QRATT_MEETING_ACTIVE;
-        $meeting->starttime = time();
-        $meeting->qrexpiry = time() + 60; // Expires in 60 seconds
-        $meeting->qrcode = qratt_generate_qr_code($meeting->id, $meeting->qrexpiry);
-        $meeting->timemodified = time();
-        
-        $DB->update_record('qratt_meetings', $meeting);
-        
+        $meeting->starttime = $now;
+        $meeting = \mod_qratt\local\qr_service::refresh_meeting_qr($meeting, true, $now);
+
+        $event = \mod_qratt\event\meeting_status_changed::create(array(
+            'objectid' => $meeting->id,
+            'context' => $context,
+            'other' => array('status' => QRATT_MEETING_ACTIVE),
+        ));
+        $event->trigger();
+
         redirect($PAGE->url, get_string('meetingactivated', 'qratt'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
 }
 
-if ($action == 'end' && $meetingid) {
+// Handle end action.
+if ($action === 'end' && $meetingid) {
     require_sesskey();
     $meeting = $DB->get_record('qratt_meetings', array('id' => $meetingid, 'qrattid' => $qratt->id), '*', MUST_EXIST);
-    
-    if ($meeting->status == QRATT_MEETING_ACTIVE) {
+
+    if ((int)$meeting->status === QRATT_MEETING_ACTIVE) {
         $meeting->status = QRATT_MEETING_ENDED;
         $meeting->endtime = time();
         $meeting->timemodified = time();
-        
         $DB->update_record('qratt_meetings', $meeting);
-        
+
+        $event = \mod_qratt\event\meeting_status_changed::create(array(
+            'objectid' => $meeting->id,
+            'context' => $context,
+            'other' => array('status' => QRATT_MEETING_ENDED),
+        ));
+        $event->trigger();
+
         redirect($PAGE->url, get_string('meetingended', 'qratt'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
 }
 
-if ($action == 'delete' && $meetingid) {
+// Handle delete action.
+if ($action === 'delete' && $meetingid) {
     require_sesskey();
     $meeting = $DB->get_record('qratt_meetings', array('id' => $meetingid, 'qrattid' => $qratt->id), '*', MUST_EXIST);
-    
-    // Delete attendance records first
+
     $DB->delete_records('qratt_attendance', array('meetingid' => $meeting->id));
-    
-    // Delete the meeting
     $DB->delete_records('qratt_meetings', array('id' => $meeting->id));
-    
+    qratt_update_grades($qratt);
+
     redirect($PAGE->url, get_string('meetingdeleted', 'qratt'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
-// Handle manual attendance save
+// Handle manual attendance save.
 if ($action === 'saveattendance' && $meetingid && data_submitted() && confirm_sesskey()) {
     require_capability('mod/qratt:manageattendances', $context);
     $meeting = $DB->get_record('qratt_meetings', array('id' => $meetingid, 'qrattid' => $qratt->id), '*', MUST_EXIST);
-    
+
     $attendancedata = optional_param_array('attendance', array(), PARAM_INT);
     $saved = 0;
     $updated = 0;
-    
+    $now = time();
+    $affectedusers = array();
+
     foreach ($attendancedata as $userid => $statusid) {
-        // Skip if no status selected (value 0)
-        if ($statusid == 0) {
+        $userid = (int)$userid;
+        $statusid = (int)$statusid;
+
+        $existing = $DB->get_record('qratt_attendance', array('meetingid' => $meetingid, 'userid' => $userid));
+
+        if ($statusid === 0) {
+            if ($existing) {
+                $DB->delete_records('qratt_attendance', array('id' => $existing->id));
+                $updated++;
+                $affectedusers[] = $userid;
+            }
             continue;
         }
-        
-        // Check if attendance record already exists
-        $existing = $DB->get_record('qratt_attendance', array('meetingid' => $meetingid, 'userid' => $userid));
-        
+
         if ($existing) {
-            // Update existing record
-            $existing->status = $statusid;
-            $existing->timemodified = time();
-            $existing->scantime = ($statusid == QRATT_STATUS_PRESENT || $statusid == QRATT_STATUS_LATE) ? time() : null;
-            $DB->update_record('qratt_attendance', $existing);
-            $updated++;
+            if ((int)$existing->status !== $statusid) {
+                $existing->status = $statusid;
+                $existing->timemodified = $now;
+                $existing->scantime = ($statusid === QRATT_STATUS_PRESENT || $statusid === QRATT_STATUS_LATE)
+                    ? ($existing->scantime ?: $now) : null;
+                $DB->update_record('qratt_attendance', $existing);
+                $updated++;
+                $affectedusers[] = $userid;
+            }
         } else {
-            // Create new record
             $newrecord = new stdClass();
             $newrecord->meetingid = $meetingid;
             $newrecord->userid = $userid;
             $newrecord->status = $statusid;
-            $newrecord->scantime = ($statusid == QRATT_STATUS_PRESENT || $statusid == QRATT_STATUS_LATE) ? time() : null;
-            $newrecord->timecreated = time();
-            $newrecord->timemodified = time();
+            $newrecord->scantime = ($statusid === QRATT_STATUS_PRESENT || $statusid === QRATT_STATUS_LATE) ? $now : null;
+            $newrecord->timecreated = $now;
+            $newrecord->timemodified = $now;
             $DB->insert_record('qratt_attendance', $newrecord);
             $saved++;
+            $affectedusers[] = $userid;
         }
     }
-    
-    // Redirect with success message
+
+    qratt_update_grades($qratt);
+
+    // Update custom completion state for affected students if enabled.
+    $completion = new completion_info($course);
+    if ($completion->is_enabled($cm) && !empty($qratt->completionattendance)) {
+        foreach (array_unique($affectedusers) as $uid) {
+            $completion->update_state($cm, COMPLETION_UNKNOWN, $uid);
+        }
+    }
+
     $message = get_string('attendanceupdated', 'qratt', array('saved' => $saved, 'updated' => $updated));
-    redirect(new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'attendance', 'meetingid' => $meetingid)), 
-             $message, null, \core\output\notification::NOTIFY_SUCCESS);
+    redirect(
+        new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'attendance', 'meetingid' => $meetingid)),
+        $message,
+        null,
+        \core\output\notification::NOTIFY_SUCCESS
+    );
 }
 
 /**
- * Meeting form class
+ * Single meeting form class.
  */
 class meeting_form extends moodleform {
-    
+
+    /**
+     * Form definition.
+     */
     protected function definition() {
         $mform = $this->_form;
         $qratt = $this->_customdata['qratt'];
         $meeting = $this->_customdata['meeting'];
-        
-        $mform->addElement('header', 'general', get_string('meetingform', 'qratt'));
-        
-        $options = array();
-        for ($i = 1; $i <= 16; $i++) {
-            $options[$i] = $i;
-        }
+        $nextnumber = (int)($this->_customdata['nextnumber'] ?? 1);
 
-        $mform->addElement('select', 'meetingnumber', get_string('meetingnumber', 'qratt'), $options);
+        $mform->addElement('header', 'general', get_string('meetingform', 'qratt'));
+
+        $mform->addElement('text', 'meetingnumber', get_string('meetingnumber', 'qratt'), array('size' => 6));
+        $mform->setType('meetingnumber', PARAM_INT);
+        $mform->setDefault('meetingnumber', $nextnumber);
         $mform->addRule('meetingnumber', null, 'required', null, 'client');
         $mform->addRule('meetingnumber', null, 'numeric', null, 'client');
-        
+
         $mform->addElement('text', 'topic', get_string('meetingtopic', 'qratt'), array('size' => 60));
         $mform->setType('topic', PARAM_TEXT);
         $mform->addRule('topic', null, 'required', null, 'client');
-        
+
         $mform->addElement('date_time_selector', 'meetingdate', get_string('meetingdate', 'qratt'));
-        
+
         $mform->addElement('text', 'location', get_string('location', 'qratt'), array('size' => 60));
         $mform->setType('location', PARAM_TEXT);
-        
-        $mform->addElement('duration', 'activeduration', get_string('activeduration', 'qratt'), 
-                          array('defaultunit' => MINSECS, 'optional' => false));
+        if (!$meeting && !empty($qratt->room)) {
+            $mform->setDefault('location', $qratt->room);
+        }
+
+        $mform->addElement('duration', 'activeduration', get_string('activeduration', 'qratt'),
+            array('defaultunit' => MINSECS, 'optional' => false));
         $mform->addHelpButton('activeduration', 'activeduration', 'qratt');
-        $mform->setDefault('activeduration', 1800); // 30 minutes default
-        
-        // Teacher selection
-        global $DB;
-        $context = context_course::instance($this->_customdata['qratt']->course);
-        $teachers = get_enrolled_users($context, 'mod/qratt:manage', 0, 'u.id, u.firstname, u.lastname', 'u.lastname, u.firstname');
+        $mform->setDefault('activeduration', 1800);
+
+        $coursecontext = context_course::instance($qratt->course);
+        $teachers = get_enrolled_users($coursecontext, 'mod/qratt:manage', 0, 'u.id, u.firstname, u.lastname', 'u.lastname, u.firstname');
         $teacheroptions = array(0 => get_string('selectteacher', 'qratt'));
         foreach ($teachers as $teacher) {
             $teacheroptions[$teacher->id] = fullname($teacher);
         }
         $mform->addElement('select', 'teacherid', get_string('meetingteacher', 'qratt'), $teacheroptions);
         $mform->addHelpButton('teacherid', 'meetingteacher', 'qratt');
-        
+
         $mform->addElement('hidden', 'id');
         $mform->setType('id', PARAM_INT);
-        
+
         $mform->addElement('hidden', 'action');
         $mform->setType('action', PARAM_ALPHA);
-        
+
         if ($meeting) {
             $mform->addElement('hidden', 'meetingid');
             $mform->setType('meetingid', PARAM_INT);
         }
-        
+
         $this->add_action_buttons(true, $meeting ? get_string('savechanges') : get_string('addmeeting', 'qratt'));
     }
-    
+
+    /**
+     * Validate form data.
+     */
     public function validation($data, $files) {
         global $DB;
         $errors = parent::validation($data, $files);
-        
+
         $qratt = $this->_customdata['qratt'];
         $meeting = $this->_customdata['meeting'];
-        
-        // Check if meeting number already exists (for new meetings or when changing meeting number)
-        if ($meeting) {
-            // For editing: check if another meeting has the same number
-            $sql = "SELECT id FROM {qratt_meetings} WHERE qrattid = ? AND meetingnumber = ? AND id != ?";
-            $params = array($qratt->id, $data['meetingnumber'], $meeting->id);
-        } else {
-            // For new meetings: check if meeting number exists
-            $sql = "SELECT id FROM {qratt_meetings} WHERE qrattid = ? AND meetingnumber = ?";
-            $params = array($qratt->id, $data['meetingnumber']);
+
+        if ((int)$data['meetingnumber'] < 1) {
+            $errors['meetingnumber'] = get_string('error:invalidmeetingnumber', 'qratt');
+            return $errors;
         }
-        
+
+        if ($meeting) {
+            $sql = "SELECT id FROM {qratt_meetings} WHERE qrattid = ? AND meetingnumber = ? AND id != ?";
+            $params = array($qratt->id, (int)$data['meetingnumber'], $meeting->id);
+        } else {
+            $sql = "SELECT id FROM {qratt_meetings} WHERE qrattid = ? AND meetingnumber = ?";
+            $params = array($qratt->id, (int)$data['meetingnumber']);
+        }
+
         if ($DB->record_exists_sql($sql, $params)) {
             $errors['meetingnumber'] = get_string('meetingnumberexists', 'qratt');
         }
-        
+
         return $errors;
     }
 }
 
-// Output starts here
+$maxnum = $DB->get_field_sql('SELECT MAX(meetingnumber) FROM {qratt_meetings} WHERE qrattid = ?', array($qratt->id));
+$nextmeetingnumber = $maxnum ? ((int)$maxnum + 1) : 1;
 
-// Handle different actions
-if ($action == 'add' || $action == 'edit') {
+if ($action === 'bulkadd') {
+    $mform = new \mod_qratt\form\bulk_meetings_form(null, array('qratt' => $qratt, 'nextnumber' => $nextmeetingnumber));
+
+    if ($mform->is_cancelled()) {
+        redirect(new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)));
+    } else if ($data = $mform->get_data()) {
+        $created = 0;
+        $skipped = 0;
+        $now = time();
+        $intervalsecs = max(1, (int)$data->intervaldays) * DAYSECS;
+
+        for ($i = 0; $i < (int)$data->meetingcount; $i++) {
+            $num = (int)$data->startnumber + $i;
+            if ($DB->record_exists('qratt_meetings', array('qrattid' => $qratt->id, 'meetingnumber' => $num))) {
+                $skipped++;
+                continue;
+            }
+            $newmeeting = new stdClass();
+            $newmeeting->qrattid = $qratt->id;
+            $newmeeting->meetingnumber = $num;
+            $newmeeting->topic = trim($data->topicprefix) . ' ' . $num;
+            $newmeeting->meetingdate = (int)$data->startdate + ($i * $intervalsecs);
+            $newmeeting->location = $data->location;
+            $newmeeting->activeduration = (int)$data->activeduration;
+            $newmeeting->teacherid = ((int)$data->teacherid > 0) ? (int)$data->teacherid : null;
+            $newmeeting->status = QRATT_MEETING_INACTIVE;
+            $newmeeting->timecreated = $now;
+            $newmeeting->timemodified = $now;
+            $DB->insert_record('qratt_meetings', $newmeeting);
+            $created++;
+        }
+
+        redirect(
+            new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)),
+            get_string('bulkmeetingscreated', 'qratt', array('created' => $created, 'skipped' => $skipped)),
+            0,
+            \core\output\notification::NOTIFY_SUCCESS
+        );
+    }
+
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('bulkaddmeetings', 'qratt'));
+    $mform->set_data(array('id' => $cm->id, 'action' => 'bulkadd'));
+    $mform->display();
+
+} else if ($action === 'add' || $action === 'edit') {
     $meeting = null;
-    if ($action == 'edit' && $meetingid) {
+    if ($action === 'edit' && $meetingid) {
         $meeting = $DB->get_record('qratt_meetings', array('id' => $meetingid, 'qrattid' => $qratt->id), '*', MUST_EXIST);
     }
-    
-    $mform = new meeting_form(null, array('qratt' => $qratt, 'meeting' => $meeting));
-    
+
+    $mform = new meeting_form(null, array('qratt' => $qratt, 'meeting' => $meeting, 'nextnumber' => $nextmeetingnumber));
+
     if ($mform->is_cancelled()) {
         redirect(new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)));
     } else if ($data = $mform->get_data()) {
         if ($meeting) {
-            // Update existing meeting
             $meeting->meetingnumber = (int)$data->meetingnumber;
             $meeting->topic = $data->topic;
             $meeting->meetingdate = $data->meetingdate;
             $meeting->location = $data->location;
-            $meeting->activeduration = $data->activeduration;
-            $meeting->teacherid = $data->teacherid > 0 ? $data->teacherid : null;
+            $meeting->activeduration = (int)$data->activeduration;
+            $meeting->teacherid = ((int)$data->teacherid > 0) ? (int)$data->teacherid : null;
             $meeting->timemodified = time();
-            
-            // Debug: Log the teacherid being saved (CLI only)
-            if (debugging() && CLI_SCRIPT) {
-                mtrace('Updating meeting ID: ' . $meeting->id . ' with teacherid: ' . $meeting->teacherid);
-            }
-            
             $DB->update_record('qratt_meetings', $meeting);
-            
-            redirect(new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)), 
-                    get_string('meetingupdated', 'qratt'), 0, \core\output\notification::NOTIFY_SUCCESS);
+
+            redirect(
+                new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)),
+                get_string('meetingupdated', 'qratt'),
+                0,
+                \core\output\notification::NOTIFY_SUCCESS
+            );
         } else {
-            // Create new meeting
             $newmeeting = new stdClass();
             $newmeeting->qrattid = $qratt->id;
             $newmeeting->meetingnumber = (int)$data->meetingnumber;
             $newmeeting->topic = $data->topic;
             $newmeeting->meetingdate = $data->meetingdate;
             $newmeeting->location = $data->location;
-            $newmeeting->activeduration = $data->activeduration;
-            $newmeeting->teacherid = $data->teacherid > 0 ? $data->teacherid : null;
+            $newmeeting->activeduration = (int)$data->activeduration;
+            $newmeeting->teacherid = ((int)$data->teacherid > 0) ? (int)$data->teacherid : null;
             $newmeeting->status = QRATT_MEETING_INACTIVE;
             $newmeeting->timecreated = time();
             $newmeeting->timemodified = time();
-            
-            // Debug: Log the teacherid being saved (CLI only)
-            if (debugging() && CLI_SCRIPT) {
-                mtrace('Creating new meeting with teacherid: ' . $newmeeting->teacherid);
-            }
-            
             $DB->insert_record('qratt_meetings', $newmeeting);
-            
-            redirect(new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)), 
-                    get_string('meetingcreated', 'qratt'), 0, \core\output\notification::NOTIFY_SUCCESS);
+
+            redirect(
+                new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)),
+                get_string('meetingcreated', 'qratt'),
+                0,
+                \core\output\notification::NOTIFY_SUCCESS
+            );
         }
     }
-    
+
     echo $OUTPUT->header();
-    $tabs = array();
-    $tabs[] = new tabobject('meetings', new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)), 
-                            get_string('meetings', 'qratt'));
-    $tabs[] = new tabobject('reports', new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id)), 
-                            get_string('reports', 'qratt'));
-    echo $OUTPUT->tabtree($tabs, 'meetings');
-    
-    echo $OUTPUT->heading($action == 'add' ? get_string('addmeeting', 'qratt') : get_string('editmeeting', 'qratt'));
-    
+    echo $OUTPUT->heading($action === 'add' ? get_string('addmeeting', 'qratt') : get_string('editmeeting', 'qratt'));
+
     if ($meeting) {
         $mform->set_data(array(
             'id' => $cm->id,
@@ -304,494 +377,214 @@ if ($action == 'add' || $action == 'edit') {
             'meetingdate' => $meeting->meetingdate,
             'location' => $meeting->location,
             'activeduration' => $meeting->activeduration,
-            'teacherid' => $meeting->teacherid
+            'teacherid' => $meeting->teacherid,
         ));
     } else {
         $mform->set_data(array('id' => $cm->id, 'action' => 'add'));
     }
-    
+
     $mform->display();
 
-} else if ($action == 'attendance' && $meetingid) {
-    // Manual attendance input
+} else if ($action === 'attendance' && $meetingid) {
     require_capability('mod/qratt:manageattendances', $context);
     $meeting = $DB->get_record('qratt_meetings', array('id' => $meetingid, 'qrattid' => $qratt->id), '*', MUST_EXIST);
-    
+
+    $PAGE->requires->js_call_amd('mod_qratt/manual_attendance', 'init', array(array(
+        'unsavedlabel' => get_string('unsavedchanges', 'qratt'),
+    )));
+
+    $currentgroup = groups_get_activity_group($cm, true);
+
     echo $OUTPUT->header();
-    $tabs = array();
-    $tabs[] = new tabobject('meetings', new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)), 
-                            get_string('meetings', 'qratt'));
-    $tabs[] = new tabobject('reports', new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id)), 
-                            get_string('reports', 'qratt'));
-    echo $OUTPUT->tabtree($tabs, 'meetings');
-    
-    echo $OUTPUT->heading(get_string('manualattendancefor', 'qratt', $meeting->topic), 2);
-    
-    // Meeting information
-    echo html_writer::div(
-        html_writer::tag('strong', get_string('meetingnumber', 'qratt') . ': ') . $meeting->meetingnumber . html_writer::empty_tag('br') .
-        html_writer::tag('strong', get_string('topic', 'qratt') . ': ') . $meeting->topic . html_writer::empty_tag('br') .
-        html_writer::tag('strong', get_string('date', 'qratt') . ': ') . userdate($meeting->meetingdate) . html_writer::empty_tag('br') .
-        ($meeting->location ? html_writer::tag('strong', get_string('location', 'qratt') . ': ') . $meeting->location : ''),
-        'meeting-info mb-3 p-3 bg-light border-left-primary'
-    );
-    
-    // Get students enrolled in the course (only users with student role)
-    $studentrole = $DB->get_record('role', array('shortname' => 'student'));
-    if (!$studentrole) {
-        echo $OUTPUT->notification(get_string('error:rolenotfound', 'qratt'), 'notifyproblem');
-        echo $OUTPUT->footer();
-        exit;
-    }
-    
-    // Get users enrolled with student role only
-    $students = get_enrolled_users($context, 'mod/qratt:canbelisted', 0, 
-                                 'u.id, u.firstname, u.lastname, u.email', 
-                                 'u.lastname, u.firstname');
-    
-    // Filter to ensure only students (not teachers) are included
-    $students = qratt_filter_students_only($students, $context);
-    
+    echo $OUTPUT->heading(get_string('manualattendancefor', 'qratt', format_string($meeting->topic)), 2);
+
+    groups_print_activity_menu($cm, new moodle_url('/mod/qratt/meetings.php', array(
+        'id' => $cm->id,
+        'action' => 'attendance',
+        'meetingid' => $meetingid,
+    )));
+
+    $students = \mod_qratt\local\attendance_service::get_students($context, (int)$currentgroup);
+
     if (!$students) {
         echo $OUTPUT->notification(get_string('nostudents', 'qratt'), 'notifymessage');
     } else {
-        // Get current attendance records for this meeting
-        $attendances = $DB->get_records('qratt_attendance', array('meetingid' => $meetingid), '', 'userid, status, scantime');
-        
-        echo html_writer::start_tag('form', array(
-            'method' => 'post',
-            'action' => new moodle_url('/mod/qratt/meetings.php'),
-            'class' => 'attendance-form'
-        ));
-        
-        echo html_writer::empty_tag('input', array(
-            'type' => 'hidden',
-            'name' => 'sesskey',
-            'value' => sesskey()
-        ));
-        
-        echo html_writer::empty_tag('input', array(
-            'type' => 'hidden',
-            'name' => 'id',
-            'value' => $cm->id
-        ));
-        
-        echo html_writer::empty_tag('input', array(
-            'type' => 'hidden',
-            'name' => 'meetingid',
-            'value' => $meetingid
-        ));
-        
-        echo html_writer::empty_tag('input', array(
-            'type' => 'hidden',
-            'name' => 'action',
-            'value' => 'saveattendance'
-        ));
-        
-        // Bulk selection section
-        echo html_writer::div(
-            html_writer::tag('h4', get_string('bulkselection', 'qratt'), array('class' => 'mb-3')) .
-            html_writer::tag('p', get_string('bulkselectionhelp', 'qratt'), array('class' => 'text-muted mb-3')) .
-            html_writer::div(
-                html_writer::tag('label', 
-                    html_writer::empty_tag('input', array(
-                        'type' => 'radio',
-                        'name' => 'bulk_status',
-                        'value' => '0',
-                        'class' => 'mr-1 bulk-radio',
-                        'data-status' => '0'
-                    )) . get_string('notset', 'qratt'),
-                    array('class' => 'radio-option mr-3')
-                ) .
-                html_writer::tag('label', 
-                    html_writer::empty_tag('input', array(
-                        'type' => 'radio',
-                        'name' => 'bulk_status',
-                        'value' => QRATT_STATUS_PRESENT,
-                        'class' => 'mr-1 bulk-radio',
-                        'data-status' => QRATT_STATUS_PRESENT
-                    )) . get_string('present', 'qratt'),
-                    array('class' => 'radio-option mr-3 text-success')
-                ) .
-                html_writer::tag('label', 
-                    html_writer::empty_tag('input', array(
-                        'type' => 'radio',
-                        'name' => 'bulk_status',
-                        'value' => QRATT_STATUS_LATE,
-                        'class' => 'mr-1 bulk-radio',
-                        'data-status' => QRATT_STATUS_LATE
-                    )) . get_string('late', 'qratt'),
-                    array('class' => 'radio-option mr-3 text-warning')
-                ) .
-                html_writer::tag('label', 
-                    html_writer::empty_tag('input', array(
-                        'type' => 'radio',
-                        'name' => 'bulk_status',
-                        'value' => QRATT_STATUS_ABSENT,
-                        'class' => 'mr-1 bulk-radio',
-                        'data-status' => QRATT_STATUS_ABSENT
-                    )) . get_string('absent', 'qratt'),
-                    array('class' => 'radio-option mr-3 text-danger')
-                ) .
-                html_writer::tag('label', 
-                    html_writer::empty_tag('input', array(
-                        'type' => 'radio',
-                        'name' => 'bulk_status',
-                        'value' => QRATT_STATUS_EXCUSED,
-                        'class' => 'mr-1 bulk-radio',
-                        'data-status' => QRATT_STATUS_EXCUSED
-                    )) . get_string('excused', 'qratt'),
-                    array('class' => 'radio-option mr-3 text-info')
-                ),
-                'bulk-options'
-            ),
-            'bulk-selection p-3 mb-4 bg-light border rounded'
+        $matrix = \mod_qratt\local\attendance_service::get_attendance_matrix(array($meetingid), array_keys($students));
+        $attendances = $matrix[$meetingid] ?? array();
+
+        $statusoptions = array(
+            array('value' => 0, 'label' => get_string('notset', 'qratt'), 'shortlabel' => '—', 'btnclass' => 'btn-outline-secondary', 'outlineclass' => 'btn-outline-secondary'),
+            array('value' => QRATT_STATUS_PRESENT, 'label' => get_string('present', 'qratt'), 'shortlabel' => 'P', 'btnclass' => 'btn-outline-success', 'outlineclass' => 'btn-outline-success'),
+            array('value' => QRATT_STATUS_LATE, 'label' => get_string('late', 'qratt'), 'shortlabel' => 'L', 'btnclass' => 'btn-outline-warning', 'outlineclass' => 'btn-outline-warning'),
+            array('value' => QRATT_STATUS_EXCUSED, 'label' => get_string('excused', 'qratt'), 'shortlabel' => 'E', 'btnclass' => 'btn-outline-info', 'outlineclass' => 'btn-outline-info'),
+            array('value' => QRATT_STATUS_SICK, 'label' => get_string('sick', 'qratt'), 'shortlabel' => 'S', 'btnclass' => 'btn-outline-primary', 'outlineclass' => 'btn-outline-primary'),
+            array('value' => QRATT_STATUS_ABSENT, 'label' => get_string('absent', 'qratt'), 'shortlabel' => 'A', 'btnclass' => 'btn-outline-danger', 'outlineclass' => 'btn-outline-danger'),
         );
-        
-        // Attendance input table
-        $table = new html_table();
-        $table->head = array(
-            get_string('student', 'qratt'),
-            get_string('email'),
-            get_string('currentstatus', 'qratt'),
-            get_string('setattendance', 'qratt')
-        );
-        $table->attributes['class'] = 'attendance-table generaltable';
-        
+
+        $present = $late = $excused = $sick = $absent = 0;
+        $studentrows = array();
+
         foreach ($students as $student) {
-            $currentstatus = isset($attendances[$student->id]) ? $attendances[$student->id]->status : null;
-            $scantime = isset($attendances[$student->id]) ? $attendances[$student->id]->scantime : null;
-            
-            // Current status display
+            $rec = $attendances[(int)$student->id] ?? null;
+            $currentstatus = $rec ? (int)$rec->status : null;
+            $scantime = ($rec && !empty($rec->scantime)) ? userdate($rec->scantime, get_string('strftimetime')) : '';
+
             $currentstatustext = get_string('notset', 'qratt');
-            $currentstatusclass = 'text-muted';
-            
+            $currentbadgeclass = 'text-bg-secondary';
+
             if ($currentstatus !== null) {
                 switch ($currentstatus) {
                     case QRATT_STATUS_PRESENT:
                         $currentstatustext = get_string('present', 'qratt');
-                        $currentstatusclass = 'text-success';
-                        break;
-                    case QRATT_STATUS_LATE:
-                        $currentstatustext = get_string('late', 'qratt');
-                        $currentstatusclass = 'text-warning';
-                        break;
-                    case QRATT_STATUS_EXCUSED:
-                        $currentstatustext = get_string('excused', 'qratt');
-                        $currentstatusclass = 'text-info';
-                        break;
-                    case QRATT_STATUS_ABSENT:
-                        $currentstatustext = get_string('absent', 'qratt');
-                        $currentstatusclass = 'text-danger';
-                        break;
-                }
-                
-                if ($scantime) {
-                    $currentstatustext .= html_writer::tag('small', 
-                        html_writer::empty_tag('br') . get_string('scantime', 'qratt') . ': ' . userdate($scantime, get_string('strftimetime')),
-                        array('class' => 'text-muted')
-                    );
-                }
-            }
-            
-            // Radio buttons for attendance status
-            $radiooptions = '';
-            
-            // None/Not Set option
-            $checked = ($currentstatus === null) ? 'checked' : '';
-            $radiooptions .= html_writer::tag('label', 
-                html_writer::empty_tag('input', array(
-                    'type' => 'radio',
-                    'name' => 'attendance[' . $student->id . ']',
-                    'value' => '0',
-                    'class' => 'mr-1',
-                    $checked => $checked
-                )) . get_string('notset', 'qratt'),
-                array('class' => 'radio-option mr-3')
-            );
-            
-            // Present option
-            $checked = ($currentstatus == QRATT_STATUS_PRESENT) ? 'checked' : '';
-            $radiooptions .= html_writer::tag('label', 
-                html_writer::empty_tag('input', array(
-                    'type' => 'radio',
-                    'name' => 'attendance[' . $student->id . ']',
-                    'value' => QRATT_STATUS_PRESENT,
-                    'class' => 'mr-1',
-                    $checked => $checked
-                )) . get_string('present', 'qratt'),
-                array('class' => 'radio-option mr-3 text-success')
-            );
-            
-            // Late option
-            $checked = ($currentstatus == QRATT_STATUS_LATE) ? 'checked' : '';
-            $radiooptions .= html_writer::tag('label', 
-                html_writer::empty_tag('input', array(
-                    'type' => 'radio',
-                    'name' => 'attendance[' . $student->id . ']',
-                    'value' => QRATT_STATUS_LATE,
-                    'class' => 'mr-1',
-                    $checked => $checked
-                )) . get_string('late', 'qratt'),
-                array('class' => 'radio-option mr-3 text-warning')
-            );
-            
-            // Absent option
-            $checked = ($currentstatus == QRATT_STATUS_ABSENT) ? 'checked' : '';
-            $radiooptions .= html_writer::tag('label', 
-                html_writer::empty_tag('input', array(
-                    'type' => 'radio',
-                    'name' => 'attendance[' . $student->id . ']',
-                    'value' => QRATT_STATUS_ABSENT,
-                    'class' => 'mr-1',
-                    $checked => $checked
-                )) . get_string('absent', 'qratt'),
-                array('class' => 'radio-option mr-3 text-danger')
-            );
-            
-            // Excused option
-            $checked = ($currentstatus == QRATT_STATUS_EXCUSED) ? 'checked' : '';
-            $radiooptions .= html_writer::tag('label', 
-                html_writer::empty_tag('input', array(
-                    'type' => 'radio',
-                    'name' => 'attendance[' . $student->id . ']',
-                    'value' => QRATT_STATUS_EXCUSED,
-                    'class' => 'mr-1',
-                    $checked => $checked
-                )) . get_string('excused', 'qratt'),
-                array('class' => 'radio-option mr-3 text-info')
-            );
-            
-            $table->data[] = array(
-                $student->firstname . ' ' . $student->lastname,
-                $student->email,
-                html_writer::span($currentstatustext, $currentstatusclass),
-                $radiooptions
-            );
-        }
-        
-        echo html_writer::table($table);
-        
-        // Form buttons
-        echo html_writer::div(
-            html_writer::empty_tag('input', array(
-                'type' => 'submit',
-                'value' => get_string('saveattendance', 'qratt'),
-                'class' => 'btn btn-primary btn-lg mr-2'
-            )) .
-            html_writer::link(
-                new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)),
-                get_string('back'),
-                array('class' => 'btn btn-secondary btn-lg')
-            ),
-            'form-buttons mt-4 text-center'
-        );
-        
-        echo html_writer::end_tag('form');
-        
-        // Attendance summary for this meeting
-        if (!empty($attendances)) {
-            echo $OUTPUT->heading(get_string('attendancesummary', 'qratt'), 3, 'mt-4');
-            
-            $present = $late = $excused = $absent = 0;
-            foreach ($attendances as $att) {
-                switch ($att->status) {
-                    case QRATT_STATUS_PRESENT:
+                        $currentbadgeclass = 'text-bg-success';
                         $present++;
                         break;
                     case QRATT_STATUS_LATE:
+                        $currentstatustext = get_string('late', 'qratt');
+                        $currentbadgeclass = 'text-bg-warning';
                         $late++;
                         break;
                     case QRATT_STATUS_EXCUSED:
+                        $currentstatustext = get_string('excused', 'qratt');
+                        $currentbadgeclass = 'text-bg-info';
                         $excused++;
                         break;
+                    case QRATT_STATUS_SICK:
+                        $currentstatustext = get_string('sick', 'qratt');
+                        $currentbadgeclass = 'text-bg-primary';
+                        $sick++;
+                        break;
                     case QRATT_STATUS_ABSENT:
+                        $currentstatustext = get_string('absent', 'qratt');
+                        $currentbadgeclass = 'text-bg-danger';
                         $absent++;
                         break;
                 }
             }
-            
-            $totalstudents = count($students);
-            $totalset = count($attendances);
-            $notset = $totalstudents - $totalset;
-            
-            echo html_writer::div(
-                html_writer::tag('div',
-                    html_writer::tag('span', get_string('present', 'qratt') . ': ', array('class' => 'font-weight-bold')) .
-                    html_writer::tag('span', $present, array('class' => 'badge badge-success mr-3')) .
-                    html_writer::tag('span', get_string('late', 'qratt') . ': ', array('class' => 'font-weight-bold')) .
-                    html_writer::tag('span', $late, array('class' => 'badge badge-warning mr-3')) .
-                    html_writer::tag('span', get_string('excused', 'qratt') . ': ', array('class' => 'font-weight-bold')) .
-                    html_writer::tag('span', $excused, array('class' => 'badge badge-info mr-3')) .
-                    html_writer::tag('span', get_string('absent', 'qratt') . ': ', array('class' => 'font-weight-bold')) .
-                    html_writer::tag('span', $absent, array('class' => 'badge badge-danger mr-3')) .
-                    html_writer::tag('span', get_string('notset', 'qratt') . ': ', array('class' => 'font-weight-bold')) .
-                    html_writer::tag('span', $notset, array('class' => 'badge badge-secondary'))
-                ),
-                'attendance-summary p-3 bg-light border rounded'
+
+            $radios = array();
+            foreach ($statusoptions as $opt) {
+                $val = $opt['value'];
+                $radios[] = array(
+                    'userid' => (int)$student->id,
+                    'value' => $val,
+                    'label' => $opt['label'],
+                    'shortlabel' => $opt['shortlabel'],
+                    'outlineclass' => $opt['outlineclass'],
+                    'checked' => (($val === 0 && $currentstatus === null) || ($val !== 0 && $currentstatus === $val)),
+                );
+            }
+
+            $fullname = fullname($student);
+            $studentrows[] = array(
+                'userid' => (int)$student->id,
+                'fullname' => $fullname,
+                'email' => $student->email,
+                'searchtext' => core_text::strtolower($fullname . ' ' . $student->email),
+                'currentstatustext' => $currentstatustext,
+                'currentbadgeclass' => $currentbadgeclass,
+                'scantime' => $scantime,
+                'radios' => $radios,
             );
         }
+
+        $notset = max(0, count($students) - ($present + $late + $excused + $sick + $absent));
+        $renderer = $PAGE->get_renderer('mod_qratt');
+        $page = new \mod_qratt\output\manual_attendance_page(array(
+            'meetingnumber' => (int)$meeting->meetingnumber,
+            'topic' => format_string($meeting->topic),
+            'meetingdate' => userdate($meeting->meetingdate),
+            'location' => !empty($meeting->location) ? s($meeting->location) : '',
+            'formaction' => (new moodle_url('/mod/qratt/meetings.php'))->out(false),
+            'sesskey' => sesskey(),
+            'cmid' => (int)$cm->id,
+            'meetingid' => (int)$meetingid,
+            'statusoptions' => $statusoptions,
+            'students' => $studentrows,
+            'backurl' => (new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)))->out(false),
+            'summary' => array(
+                'present' => $present,
+                'late' => $late,
+                'excused' => $excused,
+                'sick' => $sick,
+                'absent' => $absent,
+                'notset' => $notset,
+            ),
+        ));
+        echo $renderer->render($page);
     }
-    
-    ?>
-    <style>
-    .attendance-form .radio-option {
-        display: inline-block;
-        margin-right: 15px;
-        margin-bottom: 5px;
-        white-space: nowrap;
-    }
-    
-    .attendance-form .radio-option input[type="radio"] {
-        margin-right: 5px;
-    }
-    
-    .attendance-table td {
-        vertical-align: middle;
-    }
-    
-    .meeting-info {
-        border-left: 4px solid #007bff !important;
-    }
-    
-    .border-left-primary {
-        border-left: 4px solid #007bff !important;
-    }
-    
-    .attendance-summary {
-        font-size: 1.1em;
-    }
-    
-    .form-buttons {
-        border-top: 1px solid #dee2e6;
-        padding-top: 20px;
-    }
-    
-    .bulk-selection {
-        background-color: #f8f9fa;
-        border: 1px solid #e9ecef;
-    }
-    
-    .bulk-selection h4 {
-        color: #495057;
-        margin-bottom: 0.5rem;
-    }
-    
-    @media (max-width: 768px) {
-        .attendance-form .radio-option {
-            display: block;
-            margin-right: 0;
-            margin-bottom: 8px;
-        }
-        
-        .attendance-table {
-            font-size: 0.9em;
-        }
-        
-        .form-buttons .btn {
-            display: block;
-            width: 100%;
-            margin-bottom: 10px;
-        }
-    }
-    </style>
-    
-    <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        // Handle bulk selection radio buttons
-        const bulkRadios = document.querySelectorAll('.bulk-radio');
-        
-        bulkRadios.forEach(function(bulkRadio) {
-            bulkRadio.addEventListener('change', function() {
-                if (this.checked) {
-                    const selectedStatus = this.getAttribute('data-status');
-                    
-                    // Find all student attendance radio buttons and set them to the selected status
-                    const attendanceInputs = document.querySelectorAll('input[name^="attendance["]');
-                    
-                    attendanceInputs.forEach(function(input) {
-                        if (input.value === selectedStatus) {
-                            input.checked = true;
-                        }
-                    });
-                }
-            });
-        });
-    });
-    </script>
-    <?php
 
 } else {
-    // Unified meetings view
     echo $OUTPUT->header();
-    $tabs = array();
-    $tabs[] = new tabobject('meetings', new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)), 
-                            get_string('meetings', 'qratt'));
-    $tabs[] = new tabobject('reports', new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id)), 
-                            get_string('reports', 'qratt'));
-    echo $OUTPUT->tabtree($tabs, 'meetings');
-    
     echo $OUTPUT->heading(get_string('meetings', 'qratt'), 2);
-    
-    // Get meetings for this QR Attendance instance
+
     $meetings = $DB->get_records('qratt_meetings', array('qrattid' => $qratt->id), 'meetingnumber ASC');
-    
+
     if (!$meetings) {
         echo $OUTPUT->notification(get_string('nomeetings', 'qratt'), 'notifymessage');
         echo html_writer::tag('p', get_string('nomeetingsinfo', 'qratt'));
-        echo $OUTPUT->single_button(new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'add')), 
-                                   get_string('addmeeting', 'qratt'), 'get');
+        echo html_writer::div(
+            html_writer::link(
+                new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'add')),
+                get_string('addmeeting', 'qratt'),
+                array('class' => 'btn btn-primary me-2')
+            ) .
+            html_writer::link(
+                new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'bulkadd')),
+                get_string('bulkaddmeetings', 'qratt'),
+                array('class' => 'btn btn-outline-primary')
+            ),
+            'action-buttons mt-3'
+        );
     } else {
-        // Display meetings table with all actions
         $table = new html_table();
+        $table->attributes['class'] = 'table table-hover align-middle generaltable';
         $table->head = array(
             get_string('meetingnumber', 'qratt'),
             get_string('topic', 'qratt'),
             get_string('date', 'qratt'),
             get_string('location', 'qratt'),
             get_string('status', 'qratt'),
-            get_string('actions', 'qratt')
+            get_string('actions', 'qratt'),
         );
-        
+
         foreach ($meetings as $meeting) {
             $statustext = get_string('inactive', 'qratt');
-            $statusclass = 'inactive';
-            
-            switch ($meeting->status) {
+            $badgeclass = 'text-bg-secondary';
+
+            switch ((int)$meeting->status) {
                 case QRATT_MEETING_ACTIVE:
                     $statustext = get_string('active', 'qratt');
-                    $statusclass = 'active';
+                    $badgeclass = 'text-bg-success';
                     break;
                 case QRATT_MEETING_ENDED:
                     $statustext = get_string('ended', 'qratt');
-                    $statusclass = 'ended';
+                    $badgeclass = 'text-bg-dark';
                     break;
             }
-            
+
             $actions = array();
-            
-            if ($meeting->status == QRATT_MEETING_INACTIVE) {
+            if ((int)$meeting->status === QRATT_MEETING_INACTIVE) {
                 $actions[] = html_writer::link(
-                    new moodle_url('/mod/qratt/meetings.php', 
+                    new moodle_url('/mod/qratt/meetings.php',
                         array('id' => $cm->id, 'action' => 'activate', 'meetingid' => $meeting->id, 'sesskey' => sesskey())),
                     get_string('activate', 'qratt'),
                     array('class' => 'btn btn-primary btn-sm')
                 );
-            } else if ($meeting->status == QRATT_MEETING_ACTIVE) {
+            } else if ((int)$meeting->status === QRATT_MEETING_ACTIVE) {
                 $actions[] = html_writer::link(
                     new moodle_url('/mod/qratt/qrcode.php', array('id' => $cm->id, 'meetingid' => $meeting->id)),
                     get_string('showqr', 'qratt'),
                     array('class' => 'btn btn-success btn-sm', 'target' => '_blank')
                 );
                 $actions[] = html_writer::link(
-                    new moodle_url('/mod/qratt/meetings.php', 
+                    new moodle_url('/mod/qratt/meetings.php',
                         array('id' => $cm->id, 'action' => 'end', 'meetingid' => $meeting->id, 'sesskey' => sesskey())),
                     get_string('endmeeting', 'qratt'),
                     array('class' => 'btn btn-warning btn-sm')
                 );
             }
-            
-            // View attendance action - always available if user has capability
+
             if (has_capability('mod/qratt:manageattendances', $context)) {
                 $actions[] = html_writer::link(
                     new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'attendance', 'meetingid' => $meeting->id)),
@@ -799,7 +592,7 @@ if ($action == 'add' || $action == 'edit') {
                     array('class' => 'btn btn-info btn-sm')
                 );
             }
-            
+
             $actions[] = html_writer::link(
                 new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'edit', 'meetingid' => $meeting->id)),
                 get_string('edit', 'moodle'),
@@ -807,43 +600,53 @@ if ($action == 'add' || $action == 'edit') {
             );
 
             $actions[] = html_writer::link(
-                new moodle_url('/mod/qratt/meetings.php', 
+                new moodle_url('/mod/qratt/meetings.php',
                     array('id' => $cm->id, 'action' => 'delete', 'meetingid' => $meeting->id, 'sesskey' => sesskey())),
                 get_string('delete', 'moodle'),
-                array('class' => 'btn btn-danger btn-sm', 'onclick' => 'return confirm("' . get_string('confirmdeletion', 'qratt') . '");')
+                array(
+                    'class' => 'btn btn-danger btn-sm',
+                    'data-confirmation' => 'modal',
+                    'data-confirmation-title-str' => json_encode(array('deletemeeting', 'mod_qratt')),
+                    'data-confirmation-content-str' => json_encode(array('confirmdeletion', 'mod_qratt')),
+                    'data-confirmation-yes-button-str' => json_encode(array('delete', 'moodle')),
+                )
             );
-            
+
             $table->data[] = array(
-                $meeting->meetingnumber,
-                $meeting->topic,
+                (int)$meeting->meetingnumber,
+                format_string($meeting->topic),
                 userdate($meeting->meetingdate),
-                $meeting->location ?: '-',
-                html_writer::span($statustext, 'meeting-status ' . $statusclass),
-                implode(' ', $actions)
+                !empty($meeting->location) ? s($meeting->location) : '-',
+                html_writer::span($statustext, 'badge ' . $badgeclass),
+                html_writer::div(implode(' ', $actions), 'd-flex flex-wrap gap-1'),
             );
         }
-        
+
         echo html_writer::table($table);
-        
-        // Add meeting button and report buttons in horizontal layout
+
         echo html_writer::div(
             html_writer::div(
                 html_writer::link(
                     new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'add')),
                     get_string('addmeeting', 'qratt'),
-                    array('class' => 'btn btn-primary mr-3')
+                    array('class' => 'btn btn-primary')
+                ) .
+                html_writer::link(
+                    new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id, 'action' => 'bulkadd')),
+                    get_string('bulkaddmeetings', 'qratt'),
+                    array('class' => 'btn btn-outline-primary')
                 ) .
                 html_writer::link(
                     new moodle_url('/mod/qratt/student_report.php', array('id' => $cm->id)),
                     get_string('printstudentreport', 'qratt'),
-                    array('class' => 'btn btn-secondary mr-3', 'target' => '_blank')
+                    array('class' => 'btn btn-secondary', 'target' => '_blank')
                 ) .
                 html_writer::link(
                     new moodle_url('/mod/qratt/teacher_report.php', array('id' => $cm->id)),
                     get_string('printteacherreport', 'qratt'),
                     array('class' => 'btn btn-secondary', 'target' => '_blank')
                 ),
-                'button-group d-flex flex-wrap align-items-center'
+                'button-group d-flex flex-wrap align-items-center gap-2'
             ),
             'action-buttons mt-3'
         );
@@ -851,4 +654,3 @@ if ($action == 'add' || $action == 'edit') {
 }
 
 echo $OUTPUT->footer();
-?>

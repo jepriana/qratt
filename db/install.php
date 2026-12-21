@@ -46,7 +46,7 @@ function xmldb_qratt_install() {
             'description' => 'Absent', 
             'grade' => 0.00, 
             'visible' => 1, 
-            'sortorder' => 4,
+            'sortorder' => 5,
             'timecreated' => time(),
             'timemodified' => time()
         ),
@@ -67,6 +67,15 @@ function xmldb_qratt_install() {
             'sortorder' => 3,
             'timecreated' => time(),
             'timemodified' => time()
+        ),
+        array(
+            'statusvalue' => 5, 
+            'description' => 'Sick', 
+            'grade' => 0.00, 
+            'visible' => 1, 
+            'sortorder' => 4,
+            'timecreated' => time(),
+            'timemodified' => time()
         )
     );
 
@@ -76,6 +85,11 @@ function xmldb_qratt_install() {
         if (!$DB->record_exists('qratt_statuses', array('statusvalue' => $status['statusvalue']))) {
             $DB->insert_record('qratt_statuses', (object)$status);
         }
+    }
+
+    // Generate a cryptographically secure default encryption key if not already configured.
+    if (empty(get_config('mod_qratt', 'encryptionkey'))) {
+        set_config('encryptionkey', bin2hex(random_bytes(32)), 'mod_qratt');
     }
 
     return true;

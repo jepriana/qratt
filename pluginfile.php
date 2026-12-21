@@ -25,66 +25,38 @@
 defined('MOODLE_INTERNAL') || die();
 
 /**
- * Serves files for QR Attendance plugin
+ * Serves files for QR Attendance plugin.
  *
- * @param stdClass $course course object
- * @param stdClass $cm course module object
- * @param stdClass $context context object
- * @param string $filearea file area
- * @param array $args extra arguments (itemid, path)
- * @param bool $forcedownload whether or not force download
- * @param array $options additional options affecting the file serving
- * @return bool false if the file not found, just send the file otherwise and do not return anything
+ * @param stdClass $course Course object.
+ * @param stdClass $cm Course module object.
+ * @param context $context Context object.
+ * @param string $filearea File area.
+ * @param array $args Extra arguments (itemid, path).
+ * @param bool $forcedownload Whether or not force download.
+ * @param array $options Additional options affecting the file serving.
+ * @return bool False if the file not found, sends the file otherwise.
  */
-function qratt_serve_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload, array $options=array()) {
-    global $DB, $USER;
-
-    // Check if user is logged in
+function qratt_serve_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload, array $options = array()) {
+    // Require authenticated user.
     require_login();
 
-    // Handle institution logo files (system context)
+    // Handle institution logo files (system context, cached for 1 day).
     if ($filearea === 'institutionlogo') {
         $systemcontext = context_system::instance();
-        
-        // Check if user has capability to view reports
-        if (!has_capability('moodle/site:config', $systemcontext)) {
-            // Allow users with report viewing capability in any QR attendance activity to view logo
-            $capability_found = false;
-            $qratts = $DB->get_records('qratt');
-            foreach ($qratts as $qratt) {
-                $qratt_cm = get_coursemodule_from_instance('qratt', $qratt->id);
-                if ($qratt_cm) {
-                    $qratt_context = context_module::instance($qratt_cm->id);
-                    if (has_capability('mod/qratt:viewreports', $qratt_context)) {
-                        $capability_found = true;
-                        break;
-                    }
-                }
-            }
-            if (!$capability_found) {
-                return false;
-            }
-        }
 
         $fs = get_file_storage();
         $filename = array_pop($args);
-        $itemid = array_shift($args);
-        $filepath = '/'.implode('/', $args).'/';
-
-        if (empty($filepath) or $filepath == '/') {
-            $filepath = '/';
-        }
+        $itemid = (int)array_shift($args);
+        $filepath = empty($args) ? '/' : '/' . implode('/', $args) . '/';
 
         $file = $fs->get_file($systemcontext->id, 'mod_qratt', $filearea, $itemid, $filepath, $filename);
-
-        if (!$file) {
+        if (!$file || $file->is_directory()) {
             return false;
         }
 
-        send_stored_file($file, null, 0, $forcedownload, $options);
+        send_stored_file($file, 86400, 0, $forcedownload, $options);
         return true;
     }
 
-    // Handle other file areas if needed in the future
     return false;
 }

@@ -141,15 +141,16 @@ class mod_qratt_generator extends testing_module_generator {
             $record->timemodified = time();
         }
 
-        // Generate QR code if meeting is active
+        $record->id = $DB->insert_record('qratt_meetings', $record);
+
+        // Generate QR code using the actual meeting ID after insertion if meeting is active.
         if ($record->status == QRATT_MEETING_ACTIVE) {
             if (!isset($record->qrexpiry)) {
-                $record->qrexpiry = time() + 60; // 60 seconds default
+                $record->qrexpiry = time() + \mod_qratt\local\qr_service::get_refresh_interval();
             }
-            $record->qrcode = qratt_generate_qr_code($record->qrattid, $record->qrexpiry);
+            $record->qrcode = qratt_generate_qr_code($record->id, $record->qrexpiry);
+            $DB->update_record('qratt_meetings', $record);
         }
-
-        $record->id = $DB->insert_record('qratt_meetings', $record);
 
         return $record;
     }

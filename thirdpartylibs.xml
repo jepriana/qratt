@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<libraries>
+  <library>
+    <location>js/html5-qrcode.min.js</location>
+    <name>html5-qrcode</name>
+    <description>Optional locally bundled camera QR code scanner library for scanner.php.</description>
+    <version>2.3.8</version>
+    <license>Apache</license>
+    <licenseversion>2.0</licenseversion>
+  </library>
+</libraries>

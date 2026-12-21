@@ -235,5 +235,72 @@ function xmldb_qratt_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2025101602, 'qratt');
     }
 
+    // Upgrade to 2.0.0: add grade, allowedsubnet, ipaddress, fix activeduration default, init encryption key.
+    if ($oldversion < 2026122200) {
+        // 1. Add grade and allowedsubnet to qratt table.
+        $table = new xmldb_table('qratt');
+
+        $field = new xmldb_field('grade', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '100', 'introformat');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $field = new xmldb_field('allowedsubnet', XMLDB_TYPE_CHAR, '255', null, null, null, null, 'grade');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        // 2. Fix activeduration default on qratt_meetings table (1800 seconds = 30 minutes).
+        $meetingstable = new xmldb_table('qratt_meetings');
+        $field = new xmldb_field('activeduration', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '1800', 'location');
+        if ($dbman->field_exists($meetingstable, $field)) {
+            $dbman->change_field_default($meetingstable, $field);
+        }
+
+        // 3. Add ipaddress field to qratt_attendance table.
+        $atttable = new xmldb_table('qratt_attendance');
+        $field = new xmldb_field('ipaddress', XMLDB_TYPE_CHAR, '45', null, null, null, null, 'scantime');
+        if (!$dbman->field_exists($atttable, $field)) {
+            $dbman->add_field($atttable, $field);
+        }
+
+        // 4. Ensure a cryptographically secure encryption key exists.
+        if (empty(get_config('mod_qratt', 'encryptionkey'))) {
+            set_config('encryptionkey', bin2hex(random_bytes(32)), 'mod_qratt');
+        }
+
+        upgrade_mod_savepoint(true, 2026122200, 'qratt');
+    }
+
+    // Upgrade to 2.2.0: add completionattendance custom completion rule column.
+    if ($oldversion < 2026122201) {
+        $table = new xmldb_table('qratt');
+        $field = new xmldb_field('completionattendance', XMLDB_TYPE_INTEGER, '3', null, XMLDB_NOTNULL, null, '0', 'allowedsubnet');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        upgrade_mod_savepoint(true, 2026122201, 'qratt');
+    }
+
+    // Upgrade to 2.2.1: add Sick (Sakit) master attendance status (statusvalue = 5).
+    if ($oldversion < 2026122202) {
+        if (!$DB->record_exists('qratt_statuses', array('statusvalue' => 5))) {
+            $now = time();
+            $DB->insert_record('qratt_statuses', (object)array(
+                'statusvalue' => 5,
+                'description' => 'Sick',
+                'grade' => 0.00,
+                'visible' => 1,
+                'sortorder' => 4,
+                'timecreated' => $now,
+                'timemodified' => $now,
+            ));
+            $DB->set_field('qratt_statuses', 'sortorder', 5, array('statusvalue' => 2));
+        }
+
+        upgrade_mod_savepoint(true, 2026122202, 'qratt');
+    }
+
     return true;
 }
