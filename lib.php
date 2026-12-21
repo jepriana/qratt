@@ -273,7 +273,7 @@ function qratt_reset_userdata($data) {
     }
 
     $qrattids = array_keys($qratts);
-    list($qrattinsql, $qrattparams) = $DB->get_in_or_equal($qrattids);
+    list($qrattinsql, $qrattparams) = $DB->get_in_or_equal($qrattids, SQL_PARAMS_NAMED, 'q');
     $meetings = $DB->get_records_select('qratt_meetings', "qrattid $qrattinsql", $qrattparams, '', 'id');
     $meetingids = array_keys($meetings);
 

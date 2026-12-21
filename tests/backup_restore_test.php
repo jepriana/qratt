@@ -58,7 +58,7 @@ class backup_restore_test extends \advanced_testcase {
             }
         }
 
-        // Perform backup.
+        // Perform backup and extract archive to temp restore directory.
         $bc = new \backup_controller(
             \backup::TYPE_1COURSE,
             $scenario->course->id,
@@ -67,20 +67,29 @@ class backup_restore_test extends \advanced_testcase {
             \backup::MODE_GENERAL,
             $USER->id
         );
-        $backupid = $bc->get_backupid();
         $bc->execute_plan();
+        $results = $bc->get_results();
+        $file = $results['backup_destination'];
         $bc->destroy();
+
+        $restoreid = \restore_controller::get_tempdir_name($scenario->course->id, $USER->id);
+        $path = make_backup_temp_directory($restoreid);
+        $fp = get_file_packer('application/vnd.moodle.backup');
+        $file->extract_to_pathname($fp, $path);
 
         // Restore into a new course.
         $newcourseid = \restore_dbops::create_new_course('Restored', 'RESTORED', $scenario->course->category);
         $rc = new \restore_controller(
-            $backupid,
+            $restoreid,
             $newcourseid,
             \backup::INTERACTIVE_NO,
             \backup::MODE_GENERAL,
             $USER->id,
             \backup::TARGET_NEW_COURSE
         );
+        if ($rc->get_status() == \backup::STATUS_REQUIRE_CONV) {
+            $rc->convert();
+        }
         $this->assertTrue($rc->execute_precheck());
         $rc->execute_plan();
         $rc->destroy();

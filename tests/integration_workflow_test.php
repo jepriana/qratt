@@ -576,7 +576,7 @@ class integration_workflow_test extends \advanced_testcase {
         $this->assertEquals(2, $stats['late']);
         $this->assertEquals(1, $stats['excused']);
         $this->assertEquals(2, $stats['absent']); // 10 - 5 - 2 - 1
-        $this->assertEquals(50.0, $stats['percentage']); // 5/10 * 100
+        $this->assertEquals(77.78, $stats['percentage']); // (5 present + 2 late) / (10 - 1 excused) * 100
     }
 
 }
