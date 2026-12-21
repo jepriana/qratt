@@ -4,6 +4,14 @@ All notable changes to the **QR Attendance (`mod_qratt`)** Moodle plugin will be
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] - 2026-12-22
+
+### Fixed
+- Fixed mixed positional/named SQL parameters in `qratt_reset_userdata()` (`lib.php`).
+- Included all `\core_user\fields::for_name()` fields across student/teacher SQL queries to eliminate `fullname()` debugging notices in Moodle 4.5–5.1.
+- Guarded `qratt_grade_item_update()` and `qratt_grade_item_delete()` when no `course_module` or `grade_items` record exists.
+- Updated `tests/backup_restore_test.php` and `tests/integration_workflow_test.php` — all 50 PHPUnit tests pass cleanly on Moodle 4.5 LTS, 5.0, and 5.1 (PHP 8.2–8.4).
+
 ## [3.0.0] - 2026-12-22
 
 ### Added
