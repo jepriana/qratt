@@ -139,7 +139,8 @@ if (($action === 'approve' || $action === 'reject') && $excuseid) {
 if ($action === 'manage' || $canmanage) {
     require_capability('mod/qratt:manageattendances', $context);
 
-    $sql = "SELECT e.*, m.meetingnumber, m.topic, m.meetingdate, u.firstname, u.lastname, u.email
+    $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
+    $sql = "SELECT e.*, m.meetingnumber, m.topic, m.meetingdate, {$namefields}, u.email
               FROM {qratt_excuses} e
               JOIN {qratt_meetings} m ON m.id = e.meetingid
               JOIN {user} u ON u.id = e.userid

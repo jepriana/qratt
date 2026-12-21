@@ -164,6 +164,11 @@ function qratt_grade_item_update(stdClass $qratt, $grades = null) {
     global $CFG;
     require_once($CFG->libdir . '/gradelib.php');
 
+    // Do not create/update grade items if no course module exists (e.g., standalone unit tests).
+    if (!get_coursemodule_from_instance('qratt', $qratt->id, $qratt->course, false, IGNORE_MISSING)) {
+        return GRADE_UPDATE_OK;
+    }
+
     $item = array();
     $item['itemname'] = clean_param($qratt->name, PARAM_NOTAGS);
 
@@ -194,8 +199,12 @@ function qratt_grade_item_update(stdClass $qratt, $grades = null) {
  * @return int 0 if ok, error code otherwise.
  */
 function qratt_grade_item_delete(stdClass $qratt) {
-    global $CFG;
+    global $CFG, $DB;
     require_once($CFG->libdir . '/gradelib.php');
+
+    if (!$DB->record_exists('grade_items', array('itemtype' => 'mod', 'itemmodule' => 'qratt', 'iteminstance' => $qratt->id))) {
+        return GRADE_UPDATE_OK;
+    }
 
     return grade_update('mod/qratt', $qratt->course, 'mod', 'qratt', $qratt->id, 0, null, array('deleted' => 1));
 }

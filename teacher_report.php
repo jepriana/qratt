@@ -54,7 +54,8 @@ if (!empty($meetings)) {
     }, $meetings))));
     if (!empty($teacherids)) {
         list($insql, $params) = $DB->get_in_or_equal($teacherids);
-        $teachers = $DB->get_records_sql("SELECT id, firstname, lastname FROM {user} WHERE id {$insql}", $params);
+        $namefields = \core_user\fields::for_name()->get_sql('', false, '', '', false)->selects;
+        $teachers = $DB->get_records_sql("SELECT id, {$namefields} FROM {user} WHERE id {$insql}", $params);
         foreach ($teachers as $teacher) {
             $teachernames[(int)$teacher->id] = fullname($teacher);
         }

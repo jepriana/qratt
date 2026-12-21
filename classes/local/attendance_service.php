@@ -48,6 +48,10 @@ class attendance_service {
         string $fields = 'u.id, u.username, u.idnumber, u.firstname, u.lastname, u.email',
         string $sort = 'u.lastname, u.firstname'
     ): array {
+        if (strpos($fields, 'firstname') !== false && strpos($fields, 'firstnamephonetic') === false) {
+            $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
+            $fields = 'u.id, ' . $namefields . ', u.username, u.idnumber, u.email';
+        }
         $users = get_enrolled_users($context, 'mod/qratt:canbelisted', $groupid, $fields, $sort);
         return self::filter_students_only($users, $context);
     }

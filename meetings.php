@@ -223,7 +223,8 @@ class meeting_form extends moodleform {
         $mform->setDefault('activeduration', 1800);
 
         $coursecontext = context_course::instance($qratt->course);
-        $teachers = get_enrolled_users($coursecontext, 'mod/qratt:manage', 0, 'u.id, u.firstname, u.lastname', 'u.lastname, u.firstname');
+        $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
+        $teachers = get_enrolled_users($coursecontext, 'mod/qratt:manage', 0, 'u.id, ' . $namefields, 'u.lastname, u.firstname');
         $teacheroptions = array(0 => get_string('selectteacher', 'qratt'));
         foreach ($teachers as $teacher) {
             $teacheroptions[$teacher->id] = fullname($teacher);
