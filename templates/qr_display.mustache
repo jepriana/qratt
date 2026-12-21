@@ -1,0 +1,97 @@
+{{!
+    @template mod_qratt/qr_display
+    Classroom split-screen QR Code display with live check-ins and countdown bar.
+}}
+<div class="qr-display-main container-fluid py-3">
+    <div class="row g-4 align-items-start justify-content-center qr-split-layout">
+        <!-- Left column: High-contrast QR Code Card -->
+        <div class="col-12 col-lg-7 text-center qr-primary-col">
+            <div class="qr-code-container">
+                <img src="{{qrcodedatauri}}" alt="{{#str}}qrcode, mod_qratt{{/str}}" class="qr-code-image" id="main-qr-code">
+            </div>
+
+            <div class="countdown-container mx-auto mt-3">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="time-label">{{#str}}timeremaining, mod_qratt{{/str}}</span>
+                    <span id="countdown-timer" class="countdown-timer" aria-live="polite">--:--</span>
+                </div>
+                <div class="progress qr-countdown-bar" role="progressbar" aria-label="{{#str}}timeremaining, mod_qratt{{/str}}">
+                    <div id="countdown-progress" class="progress-bar bg-success" style="width: 100%;"></div>
+                </div>
+                <p class="qr-info mt-2 mb-0">{{refreshinfo}}</p>
+            </div>
+
+            <div class="control-buttons mt-3 d-flex flex-wrap justify-content-center gap-2">
+                <button id="fullscreen-btn" type="button" class="btn btn-success btn-lg">
+                    {{#str}}fullscreen, mod_qratt{{/str}}
+                </button>
+                <button id="pause-qr-btn" type="button" class="btn btn-outline-secondary btn-lg">
+                    {{#str}}pauserotation, mod_qratt{{/str}}
+                </button>
+                <button id="refresh-qr-btn" type="button" class="btn btn-primary btn-lg">
+                    {{#str}}refresh, moodle{{/str}}
+                </button>
+                <a href="{{endmeetingurl}}"
+                   class="btn btn-warning btn-lg"
+                   data-confirmation="modal"
+                   data-confirmation-title-str='["endmeeting", "mod_qratt"]'
+                   data-confirmation-content-str='["confirmendmeeting", "mod_qratt"]'
+                   data-confirmation-yes-button-str='["endmeeting", "mod_qratt"]'>
+                    {{#str}}endmeeting, mod_qratt{{/str}}
+                </a>
+            </div>
+        </div>
+
+        <!-- Right column: Meeting details, Live Progress & Recent Check-ins -->
+        <div class="col-12 col-lg-5 qr-side-col">
+            <div class="card shadow-sm mb-3 qr-info-card">
+                <div class="card-body">
+                    <h4 class="h5 mb-2">{{topic}}</h4>
+                    <div class="small text-muted">
+                        <div><strong>{{#str}}meetingnumber, mod_qratt{{/str}}:</strong> {{meetingnumber}}</div>
+                        <div><strong>{{#str}}date, mod_qratt{{/str}}:</strong> {{meetingdate}}</div>
+                        {{#location}}
+                        <div><strong>{{#str}}location, mod_qratt{{/str}}:</strong> {{location}}</div>
+                        {{/location}}
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm mb-3 qr-live-card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-semibold live-count-label">{{#str}}liveattendancecount, mod_qratt{{/str}}</span>
+                        <span id="live-scanned-count" class="badge text-bg-info live-count-badge" aria-live="polite">
+                            {{scannedcount}} / {{totalstudents}} ({{percentage}}%)
+                        </span>
+                    </div>
+                    <div class="progress" style="height: 12px;">
+                        <div id="live-scanned-progress" class="progress-bar bg-info" role="progressbar" style="width: {{percentage}}%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm qr-recent-card">
+                <div class="card-header fw-semibold">
+                    {{#str}}recentcheckins, mod_qratt{{/str}}
+                </div>
+                <ul class="list-group list-group-flush" id="recent-checkins-list" aria-live="polite">
+                    {{#hasrecent}}
+                        {{#recentcheckins}}
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span>{{fullname}}</span>
+                            <span>
+                                <span class="badge {{#islate}}text-bg-warning{{/islate}}{{^islate}}text-bg-success{{/islate}} me-2">{{status}}</span>
+                                <small class="text-muted">{{time}}</small>
+                            </span>
+                        </li>
+                        {{/recentcheckins}}
+                    {{/hasrecent}}
+                    {{^hasrecent}}
+                    <li class="list-group-item text-muted text-center py-3">{{#str}}nocheckinsyet, mod_qratt{{/str}}</li>
+                    {{/hasrecent}}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>

@@ -15,19 +15,17 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Student attendance report for QR Attendance
+ * Printable A4 Student attendance report for QR Attendance
  *
  * @package    mod_qratt
  * @copyright  2025 QR Attendance Team (I Wayan Jepriana)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-require_once(dirname(dirname(dirname(__FILE__))).'/config.php');
-require_once(dirname(__FILE__).'/lib.php');
+require_once(dirname(dirname(dirname(__FILE__))) . '/config.php');
+require_once(dirname(__FILE__) . '/lib.php');
 
 $id = required_param('id', PARAM_INT);
-
-// Format date as dd MMMM yyyy (Indonesian style)
 $dateformat = '%d %B %Y';
 
 $cm = get_coursemodule_from_id('qratt', $id, 0, false, MUST_EXIST);
@@ -39,235 +37,124 @@ require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/qratt:viewreports', $context);
 
-// Get institution settings
-$institutionname = get_config('mod_qratt', 'institutionname');
-$institutionaddress = get_config('mod_qratt', 'institutionaddress');
-$institutioncity = get_config('mod_qratt', 'institutioncity');
-$institutionwebsite = get_config('mod_qratt', 'institutionwebsite');
-$institutionemail = get_config('mod_qratt', 'institutionemail');
-$institutionphone = get_config('mod_qratt', 'institutionphone');
-$institutionfax = get_config('mod_qratt', 'institutionfax');
+$currentgroup = groups_get_activity_group($cm, true);
 
-// Get institution logo
-$fs = get_file_storage();
-$logofiles = $fs->get_area_files(context_system::instance()->id, 'mod_qratt', 'institutionlogo', 0, 'filesize DESC', false);
-$logourl = '';
-if (!empty($logofiles)) {
-    $logofile = reset($logofiles);
-    $logourl = moodle_url::make_pluginfile_url(
-        $logofile->get_contextid(),
-        $logofile->get_component(),
-        $logofile->get_filearea(),
-        $logofile->get_itemid(),
-        $logofile->get_filepath(),
-        $logofile->get_filename()
-    );
-}
+// Get institution info and logo via centralized helpers.
+$inst = qratt_get_institution_info();
+$logourl = qratt_get_institution_logo_url();
 
-// Get report inclusion settings
-$includelogoinreports = get_config('mod_qratt', 'includelogoinreports');
-$includeaddressinreports = get_config('mod_qratt', 'includeaddressinreports');
-$includewebsiteinreports = get_config('mod_qratt', 'includewebsiteinreports');
-$includeemailinreports = get_config('mod_qratt', 'includeemailinreports');
-$includecityinreports = get_config('mod_qratt', 'includecityinreports');
-$includephoneinreports = get_config('mod_qratt', 'includephoneinreports');
-$includefaxinreports = get_config('mod_qratt', 'includefaxinreports');
+// Get students (group-aware, capability-filtered).
+$students = \mod_qratt\local\attendance_service::get_students(
+    $context,
+    (int)$currentgroup,
+    'u.id, u.username, u.idnumber, u.firstname, u.lastname',
+    'u.lastname, u.firstname'
+);
 
-// Get students enrolled with student role only
-$studentrole = $DB->get_record('role', array('shortname' => 'student'));
-if (!$studentrole) {
-    echo $OUTPUT->notification(get_string('error:rolenotfound', 'qratt'), 'notifyproblem');
-    exit;
-}
-
-// Get only users with student role, including username for NIM
-$students = get_enrolled_users($context, 'mod/qratt:canbelisted', 0, 
-                             'u.id, u.username, u.idnumber, u.firstname, u.lastname', 
-                             'u.lastname, u.firstname');
-
-// Filter to ensure only students (not teachers) are included
-$students = qratt_filter_students_only($students, $context);
-
-// Get meetings (up to 16 meetings)
-$meetings = $DB->get_records('qratt_meetings', array('qrattid' => $qratt->id), 'meetingnumber ASC', 'id, meetingnumber, topic, meetingdate', 0, 16);
-
-// Get all attendance records for this activity (students only)
-$attendancerecords = array();
-if (!empty($meetings) && !empty($students)) {
-    $meetingids = array_keys($meetings);
-    $studentids = array_keys($students);
-    
-    if (!empty($meetingids) && !empty($studentids)) {
-        list($meetinginsql, $meetingparams) = $DB->get_in_or_equal($meetingids);
-        list($studentinsql, $studentparams) = $DB->get_in_or_equal($studentids);
-        $params = array_merge($meetingparams, $studentparams);
-        
-        $attendances = $DB->get_records_sql("SELECT a.*, m.meetingnumber 
-                                            FROM {qratt_attendance} a 
-                                            JOIN {qratt_meetings} m ON a.meetingid = m.id 
-                                            WHERE a.meetingid $meetinginsql 
-                                            AND a.userid $studentinsql", $params);
-        
-        foreach ($attendances as $attendance) {
-            $attendancerecords[$attendance->userid][$attendance->meetingnumber] = $attendance->status;
-        }
+// Get all meetings dynamically (at least 16 columns for standard academic form layout).
+$meetings = $DB->get_records('qratt_meetings', array('qrattid' => $qratt->id), 'meetingnumber ASC', 'id, meetingnumber, topic, meetingdate');
+$maxmeetingnum = 16;
+$meetingbynum = array();
+foreach ($meetings as $m) {
+    $num = (int)$m->meetingnumber;
+    $meetingbynum[$num] = $m;
+    if ($num > $maxmeetingnum) {
+        $maxmeetingnum = $num;
     }
 }
 
-// Set content type to HTML with UTF-8 encoding
-header('Content-Type: text/html; charset=utf-8');
+// Bulk-load attendance matrix in 1 SQL query.
+$matrix = \mod_qratt\local\attendance_service::get_attendance_matrix(array_keys($meetings), array_keys($students));
 
+header('Content-Type: text/html; charset=utf-8');
 ?>
 <!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8">
-    <title><?php echo get_string('studentreport', 'qratt'); ?></title>
+    <title><?php echo s(get_string('studentreport', 'qratt')); ?></title>
     <style>
-        @page {
-            size: A4 portrait;
-            margin: 1cm;
+        @page { size: A4 portrait; margin: 1cm; }
+        body { font-family: Arial, sans-serif; margin: 20px; font-size: 12px; }
+        .report-header { position: relative; width: 100%; margin-bottom: 8px; text-align: center; }
+        .logo-section { position: absolute; left: 0; top: 0; width: 120px; }
+        .logo-section img { max-width: 100px; max-height: 100px; }
+        .institution-info { margin: 0 auto; text-align: center; width: 100%; padding: 0; }
+        .institution-name { font-size: 18px; font-weight: bold; margin-bottom: 5px; }
+        .institution-details { font-size: 11px; line-height: 1.4; }
+        .course-info { display: table; width: 100%; margin-bottom: 20px; }
+        .course-info-left, .course-info-right { display: table-cell; width: 50%; padding: 10px; vertical-align: top; }
+        .info-row { margin-bottom: 3px; }
+        .info-label { font-weight: bold; display: inline-block; width: 120px; }
+        .attendance-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+        .attendance-table th, .attendance-table td { border: 1px solid #000; padding: 4px; text-align: center; font-size: 10px; box-sizing: border-box; }
+        .attendance-table th { background-color: #f0f0f0; font-weight: bold; }
+        .nim-column { width: 80px; }
+        .name-column { width: 150px; text-align: left; }
+        .meeting-column { width: 24px; }
+        .summary { margin-top: 20px; font-size: 11px; }
+        .footer { margin-top: 16px; text-align: right; }
+        .footer-signature { margin-top: 60px; }
+        @media print { body { margin: 0; } .no-print { display: none !important; } }
+        body.bw-mode .present, body.bw-mode .late, body.bw-mode .absent, body.bw-mode .excused, body.bw-mode .sick { background-color: transparent !important; }
+        .print-toolbar {
+            position: sticky; top: 0; z-index: 100; background: #1e293b; color: #fff;
+            padding: 10px 16px; margin: -20px -20px 20px -20px;
+            display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
         }
-        body {
-            font-family: Arial, sans-serif;
-            margin: 20px;
-            font-size: 12px;
+        .print-toolbar button {
+            padding: 7px 14px; border: 1px solid rgba(255,255,255,0.25); border-radius: 6px;
+            background: rgba(255,255,255,0.12); color: #fff; cursor: pointer; font-size: 12px;
         }
-        .report-header {
-            position: relative;
-            width: 100%;
-            margin-bottom: 8px;
-            text-align: center;
-        }
-        .logo-section {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 120px;
-        }
-        .logo-section img {
-            max-width: 100px;
-            max-height: 100px;
-        }
-        .institution-info {
-            margin: 0 auto;
-            text-align: center;
-            width: 100%;
-            padding: 0;
-        }
-        .institution-name {
-            font-size: 18px;
-            font-weight: bold;
-            margin-bottom: 5px;
-        }
-        .institution-details {
-            font-size: 11px;
-            line-height: 1.4;
-        }
-        .course-info {
-            display: table;
-            width: 100%;
-            margin-bottom: 20px;
-            border: 0px solid #000;
-        }
-        .course-info-left, .course-info-right {
-            display: table-cell;
-            width: 50%;
-            padding: 10px;
-            vertical-align: top;
-        }
-        .course-info-right {
-            border-left: 0px solid #000;
-        }
-        .info-row {
-            margin-bottom: 3px;
-        }
-        .info-label {
-            font-weight: bold;
-            display: inline-block;
-            width: 120px;
-        }
-        .attendance-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-bottom: 20px;
-        }
-        .attendance-table th, .attendance-table td {
-            border: 1px solid #000;
-            padding: 5px;
-            text-align: center;
-            font-size: 10px;
-            box-sizing: border-box;
-        }
-        .attendance-table th {
-            background-color: #f0f0f0;
-            font-weight: bold;
-        }
-        .nim-column {
-            width: 80px;
-        }
-        .name-column {
-            width: 150px;
-            text-align: left;
-        }
-        .meeting-column {
-            width: 25px;
-        }
-        .summary {
-            margin-top: 20px;
-            font-size: 11px;
-        }
-        .footer {
-            margin-top: 16px;
-            text-align: right;
-        }
-        .footer-signature {
-            margin-top: 60px;
-        }
-        @media print {
-            body { margin: 0; }
-            .no-print { display: none; }
-        }
+        .print-toolbar button.btn-print { background: #2563eb; border-color: #2563eb; font-weight: bold; }
         .present { background-color: #d4edda; }
         .late { background-color: #fff3cd; }
         .absent { background-color: #f8d7da; }
         .excused { background-color: #cce7ff; }
+        .sick { background-color: #e2d9f3; }
     </style>
 </head>
 <body>
-    <!-- Report Header -->
+    <div class="no-print print-toolbar">
+        <strong><?php echo s(get_string('studentreport', 'qratt')); ?></strong>
+        <div>
+            <button type="button" onclick="toggleOrientation();" id="orient-btn"><?php echo s(get_string('switchlandscape', 'qratt')); ?></button>
+            <button type="button" onclick="toggleBw();" id="bw-btn"><?php echo s(get_string('inksavermode', 'qratt')); ?></button>
+            <button type="button" class="btn-print" onclick="window.print();"><?php echo s(get_string('print', 'qratt')); ?></button>
+        </div>
+    </div>
     <div class="report-header">
-        <?php if ($includelogoinreports && !empty($logourl)): ?>
+        <?php if ($inst->includelogo && !empty($logourl)): ?>
         <div class="logo-section">
-            <img src="<?php echo $logourl; ?>" alt="<?php echo get_string('institutionlogo', 'qratt'); ?>">
+            <img src="<?php echo s($logourl); ?>" alt="<?php echo s(get_string('institutionlogo', 'qratt')); ?>">
         </div>
         <?php endif; ?>
         <div class="institution-info">
-            <?php if (!empty($institutionname)): ?>
-            <div class="institution-name"><?php echo htmlspecialchars($institutionname); ?></div>
+            <?php if (!empty($inst->name)): ?>
+            <div class="institution-name"><?php echo s($inst->name); ?></div>
             <?php endif; ?>
             <div class="institution-details">
-                <?php if ($includeaddressinreports && !empty($institutionaddress)): ?>
-                    <?php echo nl2br(htmlspecialchars($institutionaddress)); ?><br>
+                <?php if ($inst->includeaddress && !empty($inst->address)): ?>
+                    <?php echo nl2br(s($inst->address)); ?><br>
                 <?php endif; ?>
-                <?php 
+                <?php
                 $phonefax = array();
-                if ($includephoneinreports && !empty($institutionphone)) {
-                    $phonefax[] = 'Phone: ' . htmlspecialchars($institutionphone);
+                if ($inst->includephone && !empty($inst->phone)) {
+                    $phonefax[] = 'Phone: ' . s($inst->phone);
                 }
-                if ($includefaxinreports && !empty($institutionfax)) {
-                    $phonefax[] = 'Fax: ' . htmlspecialchars($institutionfax);
+                if ($inst->includefax && !empty($inst->fax)) {
+                    $phonefax[] = 'Fax: ' . s($inst->fax);
                 }
                 if (!empty($phonefax)): ?>
                     <?php echo implode(' | ', $phonefax); ?><br>
                 <?php endif; ?>
-                <?php 
+                <?php
                 $emailweb = array();
-                if ($includeemailinreports && !empty($institutionemail)) {
-                    $emailweb[] = 'Email: ' . htmlspecialchars($institutionemail);
+                if ($inst->includeemail && !empty($inst->email)) {
+                    $emailweb[] = 'Email: ' . s($inst->email);
                 }
-                if ($includewebsiteinreports && !empty($institutionwebsite)) {
-                    $emailweb[] = 'Website: ' . htmlspecialchars($institutionwebsite);
+                if ($inst->includewebsite && !empty($inst->website)) {
+                    $emailweb[] = 'Website: ' . s($inst->website);
                 }
                 if (!empty($emailweb)): ?>
                     <?php echo implode(' | ', $emailweb); ?>
@@ -276,93 +163,59 @@ header('Content-Type: text/html; charset=utf-8');
         </div>
     </div>
 
-    <!-- Separator Line -->
     <hr style="border: 1px solid #000; margin: 20px 0;">
-    
-    <!-- Report Title -->
+
     <div style="text-align: center; margin: 20px 0; font-size: 16px; font-weight: bold; text-transform: uppercase; text-decoration: underline;">
-        <?php echo get_string('studentreport', 'qratt'); ?>
+        <?php echo s(get_string('studentreport', 'qratt')); ?>
     </div>
 
-    <!-- Course Information -->
     <div class="course-info">
         <div class="course-info-left">
             <?php if (!empty($qratt->semester)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('semester', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->semester); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('semester', 'qratt')); ?></span> <?php echo s($qratt->semester); ?></div>
             <?php endif; ?>
             <?php if (!empty($qratt->department)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('department', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->department); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('department', 'qratt')); ?></span> <?php echo s($qratt->department); ?></div>
             <?php endif; ?>
             <?php if (!empty($qratt->studyprogram)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('studyprogram', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->studyprogram); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('studyprogram', 'qratt')); ?></span> <?php echo s($qratt->studyprogram); ?></div>
             <?php endif; ?>
             <?php if (!empty($qratt->subject)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('subject', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->subject); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('subject', 'qratt')); ?></span> <?php echo s($qratt->subject); ?></div>
             <?php endif; ?>
             <?php if (!empty($qratt->credits)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('credits', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->credits); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('credits', 'qratt')); ?></span> <?php echo (int)$qratt->credits; ?></div>
             <?php endif; ?>
         </div>
         <div class="course-info-right">
             <?php if (!empty($qratt->classname)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('classname', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->classname); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('classname', 'qratt')); ?></span> <?php echo s($qratt->classname); ?></div>
             <?php endif; ?>
             <?php if (!empty($qratt->lecturer)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('lecturer', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->lecturer); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('lecturer', 'qratt')); ?></span> <?php echo s($qratt->lecturer); ?></div>
             <?php endif; ?>
             <?php if (!empty($qratt->dayofweek)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('dayofweek', 'qratt'); ?></span>
-                <?php echo get_string($qratt->dayofweek, 'qratt'); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('dayofweek', 'qratt')); ?></span> <?php echo s(get_string($qratt->dayofweek, 'qratt')); ?></div>
             <?php endif; ?>
             <?php if (!empty($qratt->scheduletime)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('scheduletime', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->scheduletime); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('scheduletime', 'qratt')); ?></span> <?php echo s($qratt->scheduletime); ?></div>
             <?php endif; ?>
             <?php if (!empty($qratt->room)): ?>
-            <div class="info-row">
-                <span class="info-label"><?php echo get_string('room', 'qratt'); ?></span>
-                <?php echo htmlspecialchars($qratt->room); ?>
-            </div>
+            <div class="info-row"><span class="info-label"><?php echo s(get_string('room', 'qratt')); ?></span> <?php echo s($qratt->room); ?></div>
             <?php endif; ?>
         </div>
     </div>
 
-    <!-- Attendance Table -->
     <table class="attendance-table">
         <thead>
             <tr>
-                <th rowspan="2"><?php echo get_string('no', 'qratt'); ?></th>
-                <th rowspan="2" class="nim-column"><?php echo get_string('nim', 'qratt'); ?></th>
-                <th rowspan="2" class="name-column"><?php echo get_string('fullname', 'qratt'); ?></th>
-                <th colspan="16"><?php echo get_string('meetings', 'qratt'); ?></th>
+                <th rowspan="2"><?php echo s(get_string('no', 'qratt')); ?></th>
+                <th rowspan="2" class="nim-column"><?php echo s(get_string('nim', 'qratt')); ?></th>
+                <th rowspan="2" class="name-column"><?php echo s(get_string('fullname', 'qratt')); ?></th>
+                <th colspan="<?php echo $maxmeetingnum; ?>"><?php echo s(get_string('meetings', 'qratt')); ?></th>
             </tr>
             <tr>
-                <?php for ($i = 1; $i <= 16; $i++): ?>
+                <?php for ($i = 1; $i <= $maxmeetingnum; $i++): ?>
                     <th class="meeting-column"><?php echo $i; ?></th>
                 <?php endfor; ?>
             </tr>
@@ -373,22 +226,22 @@ header('Content-Type: text/html; charset=utf-8');
                 <?php foreach ($students as $student): ?>
                     <tr>
                         <td><?php echo $no++; ?></td>
-                        <td><?php 
-                            // Use username as NIM, remove @ and everything after if present
-                            $nim = $student->username;
+                        <td><?php
+                            $nim = !empty($student->idnumber) ? $student->idnumber : $student->username;
                             if (strpos($nim, '@') !== false) {
                                 $nim = substr($nim, 0, strpos($nim, '@'));
                             }
-                            echo htmlspecialchars($nim); 
+                            echo s($nim);
                         ?></td>
-                        <td class="name-column"><?php echo htmlspecialchars($student->firstname . ' ' . $student->lastname); ?></td>
-                        <?php for ($meetingnum = 1; $meetingnum <= 16; $meetingnum++): ?>
-                            <td class="meeting-column">
-                                <?php 
-                                $status = isset($attendancerecords[$student->id][$meetingnum]) ? $attendancerecords[$student->id][$meetingnum] : null;
-                                $cellclass = '';
-                                $symbol = '-';
-                                
+                        <td class="name-column"><?php echo s(fullname($student)); ?></td>
+                        <?php for ($meetingnum = 1; $meetingnum <= $maxmeetingnum; $meetingnum++): ?>
+                            <?php
+                            $cellclass = '';
+                            $symbol = '-';
+                            if (isset($meetingbynum[$meetingnum])) {
+                                $mid = (int)$meetingbynum[$meetingnum]->id;
+                                $rec = $matrix[$mid][(int)$student->id] ?? null;
+                                $status = $rec ? (int)$rec->status : null;
                                 switch ($status) {
                                     case QRATT_STATUS_PRESENT:
                                         $symbol = '✓';
@@ -406,61 +259,66 @@ header('Content-Type: text/html; charset=utf-8');
                                         $symbol = 'E';
                                         $cellclass = 'excused';
                                         break;
+                                    case QRATT_STATUS_SICK:
+                                        $symbol = 'S';
+                                        $cellclass = 'sick';
+                                        break;
                                 }
-                                echo '<span class="' . $cellclass . '">' . $symbol . '</span>';
-                                ?>
-                            </td>
+                            }
+                            ?>
+                            <td class="meeting-column <?php echo $cellclass; ?>"><?php echo $symbol; ?></td>
                         <?php endfor; ?>
                     </tr>
                 <?php endforeach; ?>
             <?php else: ?>
                 <tr>
-                    <td colspan="19"><?php echo get_string('nostudents', 'qratt'); ?></td>
+                    <td colspan="<?php echo (3 + $maxmeetingnum); ?>"><?php echo s(get_string('nostudents', 'qratt')); ?></td>
                 </tr>
             <?php endif; ?>
         </tbody>
     </table>
 
-    <!-- Attendance Summary -->
     <?php if (!empty($students)): ?>
     <div class="summary">
-        <strong><?php echo get_string('attendancesummary', 'qratt'); ?>:</strong><br>
-        <?php echo get_string('totalstudents', 'qratt'); ?>: <?php echo count($students); ?>
+        <strong><?php echo s(get_string('attendancesummary', 'qratt')); ?>:</strong><br>
+        <?php echo s(get_string('totalstudents', 'qratt')); ?>: <?php echo count($students); ?>
     </div>
     <?php endif; ?>
 
-    <!-- Footer -->
     <div class="footer">
-        <?php 
-        if ($includecityinreports && !empty($institutioncity)): ?>
-            <?php echo htmlspecialchars($institutioncity) . ', ' . userdate(time(), $dateformat); ?>
+        <?php if ($inst->includecity && !empty($inst->city)): ?>
+            <?php echo s($inst->city) . ', ' . userdate(time(), $dateformat); ?>
         <?php else: ?>
             <?php echo userdate(time(), $dateformat); ?>
         <?php endif; ?>
         <br>
-        <?php echo get_string('lecturer_in_charge', 'qratt'); ?><br><br>
+        <?php echo s(get_string('lecturer_in_charge', 'qratt')); ?><br><br>
         <div class="footer-signature">
             <?php if (!empty($qratt->lecturer)): ?>
-                <?php echo htmlspecialchars($qratt->lecturer); ?>
+                <?php echo s($qratt->lecturer); ?>
             <?php else: ?>
                 _______________________
             <?php endif; ?>
         </div>
     </div>
 
-    <!-- Print button for non-print view -->
-    <div class="no-print" style="position: fixed; top: 10px; right: 10px;">
-        <button onclick="window.print();" style="padding: 10px; background-color: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer;">
-            <?php echo get_string('print', 'qratt'); ?>
-        </button>
-    </div>
-
     <script>
-        // Auto print on load
-        window.onload = function() {
-            setTimeout(function() {
-                window.print();
-            }, 500);
+        var isLandscape = false;
+        function toggleOrientation() {
+            isLandscape = !isLandscape;
+            var style = document.getElementById('dynamic-page-style');
+            if (!style) {
+                style = document.createElement('style');
+                style.id = 'dynamic-page-style';
+                document.head.appendChild(style);
+            }
+            style.textContent = '@page { size: A4 ' + (isLandscape ? 'landscape' : 'portrait') + '; margin: 1cm; }';
+            document.getElementById('orient-btn').textContent = isLandscape
+                ? <?php echo json_encode(get_string('switchportrait', 'qratt')); ?>
+                : <?php echo json_encode(get_string('switchlandscape', 'qratt')); ?>;
+        }
+        function toggleBw() {
+            document.body.classList.toggle('bw-mode');
         }
     </script>
 </body>

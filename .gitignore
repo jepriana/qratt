@@ -1,3 +1,15 @@
+# OS & Editor files
 .DS_Store
-*_new.php
-*_old.php
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Build & release artifacts
+/build/
+/dist/
+*.zip
+node_modules/
+vendor/
+composer.lock

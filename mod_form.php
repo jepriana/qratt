@@ -122,6 +122,12 @@ class mod_qratt_mod_form extends moodleform_mod {
         $mform->setType('room', PARAM_TEXT);
         $mform->addHelpButton('room', 'room', 'qratt');
 
+        // Security section (optional subnet restriction).
+        $mform->addElement('header', 'securitysection', get_string('securitysettings', 'qratt'));
+        $mform->addElement('text', 'allowedsubnet', get_string('allowedsubnet', 'qratt'), array('size' => '64'));
+        $mform->setType('allowedsubnet', PARAM_TEXT);
+        $mform->addHelpButton('allowedsubnet', 'allowedsubnet', 'qratt');
+
         // Add standard grading elements.
         $this->standard_grading_coursemodule_elements();
 
@@ -130,5 +136,73 @@ class mod_qratt_mod_form extends moodleform_mod {
 
         // Add standard buttons, common to all modules.
         $this->add_action_buttons();
+    }
+
+    /**
+     * Add custom completion rules to the activity settings form.
+     *
+     * @return array Array of element names added.
+     */
+    public function add_completion_rules() {
+        $mform = $this->_form;
+        $suffix = $this->get_suffix();
+
+        $group = array();
+        $group[] = $mform->createElement('checkbox', 'completionattendanceenabled' . $suffix, '',
+            get_string('completionattendance', 'mod_qratt'));
+        $group[] = $mform->createElement('text', 'completionattendance' . $suffix, '', array('size' => 4));
+        $mform->setType('completionattendance' . $suffix, PARAM_INT);
+        $mform->addGroup($group, 'completionattendancegroup' . $suffix,
+            get_string('completionattendancegroup', 'mod_qratt'), array(' '), false);
+        $mform->disabledIf('completionattendance' . $suffix, 'completionattendanceenabled' . $suffix, 'notchecked');
+
+        return array('completionattendancegroup' . $suffix);
+    }
+
+    /**
+     * Determine whether custom completion rule is enabled in submitted data.
+     *
+     * @param array $data Form data.
+     * @return bool
+     */
+    public function completion_rule_enabled($data) {
+        $suffix = $this->get_suffix();
+        return !empty($data['completionattendanceenabled' . $suffix]) &&
+            !empty($data['completionattendance' . $suffix]) &&
+            (int)$data['completionattendance' . $suffix] > 0;
+    }
+
+    /**
+     * Preprocess default values for custom completion checkbox.
+     *
+     * @param array $defaultvalues Default values passed by reference.
+     */
+    public function data_preprocessing(&$defaultvalues) {
+        parent::data_preprocessing($defaultvalues);
+        $suffix = $this->get_suffix();
+        $defaultvalues['completionattendanceenabled' . $suffix] = !empty($defaultvalues['completionattendance']) ? 1 : 0;
+        if (empty($defaultvalues['completionattendance'])) {
+            $defaultvalues['completionattendance' . $suffix] = 75;
+        }
+    }
+
+    /**
+     * Normalize submitted data so completionattendance is 0 when disabled.
+     *
+     * @return stdClass|null
+     */
+    public function get_data() {
+        $data = parent::get_data();
+        if (!$data) {
+            return null;
+        }
+        $suffix = $this->get_suffix();
+        if (empty($data->{'completionattendanceenabled' . $suffix})) {
+            $data->completionattendance = 0;
+        } else {
+            $val = (int)($data->{'completionattendance' . $suffix} ?? 0);
+            $data->completionattendance = max(0, min(100, $val));
+        }
+        return $data;
     }
 }

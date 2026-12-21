@@ -24,8 +24,9 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version   = 2025120201;    // The current module version (Date: YYYYMMDDXX).
-$plugin->requires  = 2022090200;    // 2024042200;        // Requires Moodle 4.5.
+$plugin->version   = 2026122202;    // The current module version (Date: YYYYMMDDXX).
+$plugin->requires  = 2024100700;    // Requires Moodle 4.5.
+$plugin->supported = [405, 405];    // Supported Moodle branches for Moodle Plugins Directory.
 $plugin->component = 'mod_qratt';   // Full name of the plugin (used for diagnostics).
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.1.0';
+$plugin->release   = '2.2.1';

@@ -1,0 +1,96 @@
+{{!
+    @template mod_qratt/manual_attendance
+    Manual attendance entry with search bar, segmented pill toggles, bulk set, and sticky save bar.
+}}
+<div class="qratt-manual-attendance">
+    <div class="card bg-light border-start border-4 border-primary mb-3">
+        <div class="card-body py-3">
+            <div><strong>{{#str}}meetingnumber, mod_qratt{{/str}}:</strong> {{meetingnumber}} &middot; <strong>{{#str}}topic, mod_qratt{{/str}}:</strong> {{topic}}</div>
+            <div class="small text-muted mt-1">
+                <strong>{{#str}}date, mod_qratt{{/str}}:</strong> {{meetingdate}}
+                {{#location}} &middot; <strong>{{#str}}location, mod_qratt{{/str}}:</strong> {{location}}{{/location}}
+            </div>
+        </div>
+    </div>
+
+    <form method="post" action="{{formaction}}" class="attendance-form" id="manual-attendance-form">
+        <input type="hidden" name="sesskey" value="{{sesskey}}">
+        <input type="hidden" name="id" value="{{cmid}}">
+        <input type="hidden" name="meetingid" value="{{meetingid}}">
+        <input type="hidden" name="action" value="saveattendance">
+
+        <!-- Search & Bulk selection bar -->
+        <div class="card mb-3 shadow-sm">
+            <div class="card-body d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+                <div class="flex-grow-1" style="max-width: 360px;">
+                    <label for="student-search-input" class="visually-hidden">{{#str}}searchstudents, mod_qratt{{/str}}</label>
+                    <input type="search" id="student-search-input" class="form-control" placeholder="{{#str}}searchstudents, mod_qratt{{/str}}">
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="small fw-semibold text-muted me-1">{{#str}}bulkselection, mod_qratt{{/str}}:</span>
+                    {{#statusoptions}}
+                    <button type="button" class="btn btn-sm {{btnclass}} bulk-set-btn" data-status="{{value}}">{{label}}</button>
+                    {{/statusoptions}}
+                </div>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle attendance-table generaltable">
+                <thead>
+                    <tr>
+                        <th>{{#str}}student, mod_qratt{{/str}}</th>
+                        <th>{{#str}}email, moodle{{/str}}</th>
+                        <th>{{#str}}currentstatus, mod_qratt{{/str}}</th>
+                        <th>{{#str}}setattendance, mod_qratt{{/str}}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#students}}
+                    <tr class="student-attendance-row" data-search="{{searchtext}}">
+                        <td class="fw-semibold">{{fullname}}</td>
+                        <td class="text-muted small">{{email}}</td>
+                        <td>
+                            <span class="badge {{currentbadgeclass}}">{{currentstatustext}}</span>
+                            {{#scantime}}
+                            <div class="small text-muted">{{#str}}scantime, mod_qratt{{/str}}: {{scantime}}</div>
+                            {{/scantime}}
+                        </td>
+                        <td>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="{{#str}}setattendance, mod_qratt{{/str}}">
+                                {{#radios}}
+                                <input type="radio"
+                                       class="btn-check attendance-radio"
+                                       name="attendance[{{userid}}]"
+                                       id="att_{{userid}}_{{value}}"
+                                       value="{{value}}"
+                                       autocomplete="off"
+                                       {{#checked}}checked{{/checked}}>
+                                <label class="btn {{outlineclass}}" for="att_{{userid}}_{{value}}" title="{{label}}">{{shortlabel}}</label>
+                                {{/radios}}
+                            </div>
+                        </td>
+                    </tr>
+                    {{/students}}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Sticky bottom save bar -->
+        <div class="qratt-sticky-savebar bg-white border-top shadow-sm py-3 px-3 mt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2 small">
+                <span class="badge text-bg-success">{{#str}}present, mod_qratt{{/str}}: {{summary.present}}</span>
+                <span class="badge text-bg-warning">{{#str}}late, mod_qratt{{/str}}: {{summary.late}}</span>
+                <span class="badge text-bg-info">{{#str}}excused, mod_qratt{{/str}}: {{summary.excused}}</span>
+                <span class="badge text-bg-primary">{{#str}}sick, mod_qratt{{/str}}: {{summary.sick}}</span>
+                <span class="badge text-bg-danger">{{#str}}absent, mod_qratt{{/str}}: {{summary.absent}}</span>
+                <span class="badge text-bg-secondary">{{#str}}notset, mod_qratt{{/str}}: {{summary.notset}}</span>
+                <span id="unsaved-changes-badge" class="badge text-bg-dark d-none"></span>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="{{backurl}}" class="btn btn-secondary">{{#str}}back, mod_qratt{{/str}}</a>
+                <button type="submit" class="btn btn-primary px-4">{{#str}}saveattendance, mod_qratt{{/str}}</button>
+            </div>
+        </div>
+    </form>
+</div>

@@ -1,0 +1,131 @@
+/* Styles for mod_qratt (QR Attendance v2.2.0 — Bootstrap 5 & WCAG AA) */
+
+.path-mod-qratt .qr-display-main {
+    max-width: 1200px;
+    margin: 0 auto;
+}
+
+.path-mod-qratt .qr-code-container {
+    background: #fff;
+    padding: 28px;
+    border-radius: 16px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+    display: inline-block;
+    border: 2px solid #e9ecef;
+}
+
+.path-mod-qratt .qr-code-image {
+    width: 360px;
+    max-width: 82vw;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+}
+
+.path-mod-qratt .countdown-container {
+    max-width: 440px;
+    background: #f8f9fa;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid #dee2e6;
+}
+
+.path-mod-qratt .qr-countdown-bar {
+    height: 10px;
+    border-radius: 999px;
+}
+
+.path-mod-qratt .countdown-timer {
+    font-size: 1.5rem;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.path-mod-qratt .live-count-badge {
+    font-size: 0.95rem;
+    padding: 0.4rem 0.75rem;
+}
+
+/* Split-screen fullscreen classroom mode */
+body.qr-fullscreen {
+    background: #0f172a;
+    color: #f8fafc;
+}
+
+body.qr-fullscreen .qr-display-main {
+    max-width: 100%;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    padding: 2rem;
+}
+
+body.qr-fullscreen .qr-split-layout {
+    width: 100%;
+}
+
+body.qr-fullscreen .qr-code-container {
+    background: #fff;
+    padding: 36px;
+    border-radius: 20px;
+    border: none;
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.45);
+}
+
+body.qr-fullscreen .qr-code-image {
+    width: 54vmin;
+    max-width: 540px;
+}
+
+body.qr-fullscreen .countdown-container,
+body.qr-fullscreen .qr-info-card,
+body.qr-fullscreen .qr-live-card,
+body.qr-fullscreen .qr-recent-card,
+body.qr-fullscreen .qr-recent-card .list-group-item {
+    background: rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
+    border-color: rgba(255, 255, 255, 0.16);
+}
+
+body.qr-fullscreen .text-muted {
+    color: #cbd5e1 !important;
+}
+
+body.qr-fullscreen #page-header,
+body.qr-fullscreen #page-footer,
+body.qr-fullscreen .navbar,
+body.qr-fullscreen #nav-drawer,
+body.qr-fullscreen .breadcrumb {
+    display: none !important;
+}
+
+/* Scanner page */
+.path-mod-qratt .qr-reader {
+    width: 100%;
+    max-width: 480px;
+    margin: 0 auto;
+    border: 3px solid #0d6efd;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #000;
+}
+
+.path-mod-qratt .scan-result {
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+}
+
+/* Scan status hero icon */
+.path-mod-qratt .qratt-status-icon {
+    font-size: 3.25rem;
+}
+
+/* Sticky save bar on Manual Attendance */
+.path-mod-qratt .qratt-sticky-savebar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    border-radius: 8px 8px 0 0;
+}

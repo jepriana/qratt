@@ -1,0 +1,153 @@
+name: Release ZIP & Deploy to Moodle Marketplace
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      deploy_to_moodle:
+        description: 'Deploy release ZIP to Moodle Plugins Directory (requires MOODLE_ORG_TOKEN secret)'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release-and-deploy:
+    name: Build ZIP, Create GitHub Release & Deploy to Moodle.org
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: none
+
+      - name: Extract plugin metadata & validate version
+        id: meta
+        run: |
+          PHP_PREAMBLE='define("MOODLE_INTERNAL", true); define("MATURITY_ALPHA", 50); define("MATURITY_BETA", 100); define("MATURITY_RC", 150); define("MATURITY_STABLE", 200); $plugin = new stdClass(); include "version.php";'
+          COMPONENT=$(php -r "${PHP_PREAMBLE} echo \$plugin->component;")
+          RELEASE=$(php -r "${PHP_PREAMBLE} echo \$plugin->release;")
+          VERSION=$(php -r "${PHP_PREAMBLE} echo \$plugin->version;")
+
+          if [ "$COMPONENT" != "mod_qratt" ]; then
+            echo "::error::Expected component mod_qratt, got $COMPONENT"
+            exit 1
+          fi
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [ "${TAG#v}" != "$RELEASE" ]; then
+              echo "::error::Git tag ($TAG) does not match \$plugin->release ($RELEASE) in version.php"
+              exit 1
+            fi
+          else
+            TAG="v${RELEASE}"
+          fi
+
+          echo "component=${COMPONENT}" >> "$GITHUB_OUTPUT"
+          echo "release=${RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "zipname=mod_qratt_v${RELEASE}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Run pre-release PHP lint & XML checks
+        run: |
+          find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n 1 php -l
+          php -r '
+          foreach (["db/install.xml", "thirdpartylibs.xml"] as $f) {
+              $dom = new DOMDocument();
+              if (!$dom->load($f)) { fwrite(STDERR, "Invalid XML: $f\n"); exit(1); }
+          }
+          '
+
+      - name: Build Moodle-compliant ZIP archive
+        run: |
+          chmod +x scripts/build-release-zip.sh
+          ./scripts/build-release-zip.sh "${{ steps.meta.outputs.release }}"
+          # Verify ZIP contains top-level qratt/version.php as required by Moodle Plugins Directory.
+          unzip -l "dist/${{ steps.meta.outputs.zipname }}" | grep -q "qratt/version.php"
+          (cd dist && sha256sum "${{ steps.meta.outputs.zipname }}" > "${{ steps.meta.outputs.zipname }}.sha256")
+          ls -lh dist/
+
+      - name: Extract release notes from CHANGELOG.md
+        id: notes
+        run: |
+          RELEASE="${{ steps.meta.outputs.release }}"
+          awk -v ver="$RELEASE" '
+            /^## \[/ {
+              if (found) exit;
+              if (index($0, "## [" ver "]") == 1) { found=1; next; }
+            }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+
+          if [ ! -s release_notes.md ]; then
+            echo "Release v${RELEASE} (Moodle plugin version ${{ steps.meta.outputs.version }})." > release_notes.md
+          fi
+
+      - name: Create GitHub Release with ZIP & checksum
+        id: gh_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "QR Attendance ${{ steps.meta.outputs.tag }} (${{ steps.meta.outputs.version }})"
+          body_path: release_notes.md
+          files: |
+            dist/${{ steps.meta.outputs.zipname }}
+            dist/${{ steps.meta.outputs.zipname }}.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Deploy new version to Moodle Plugins Directory (Moodle Marketplace)
+        if: ${{ github.event_name == 'push' || inputs.deploy_to_moodle == true }}
+        env:
+          MOODLE_ORG_TOKEN: ${{ secrets.MOODLE_ORG_TOKEN }}
+          COMPONENT: ${{ steps.meta.outputs.component }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          ZIP_URL: https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/${{ steps.meta.outputs.zipname }}
+          VCS_URL: https://github.com/${{ github.repository }}
+        run: |
+          if [ -z "$MOODLE_ORG_TOKEN" ]; then
+            echo "::notice::MOODLE_ORG_TOKEN secret is not configured. Skipping automatic Moodle Plugins Directory upload."
+            echo "To enable auto-deploy, add MOODLE_ORG_TOKEN in Repository Settings > Secrets and variables > Actions."
+            exit 0
+          fi
+
+          echo "Publishing ${COMPONENT} (${TAG}) to Moodle Plugins Directory..."
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "https://moodle.org/webservice/rest/server.php" \
+            --data-urlencode "wstoken=${MOODLE_ORG_TOKEN}" \
+            --data-urlencode "wsfunction=local_plugins_add_version" \
+            --data-urlencode "moodlewsrestformat=json" \
+            --data-urlencode "frankenstyle=${COMPONENT}" \
+            --data-urlencode "zipurl=${ZIP_URL}" \
+            --data-urlencode "vcsurl=${VCS_URL}" \
+            --data-urlencode "vcstag=${TAG}" \
+            --data-urlencode "releasenotes=$(cat release_notes.md)" \
+            --data-urlencode "releasenotesformat=4")
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+
+          echo "HTTP Status: ${HTTP_CODE}"
+          echo "Response: ${BODY}"
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "::error::Moodle.org API returned HTTP ${HTTP_CODE}"
+            exit 1
+          fi
+
+          if echo "$BODY" | grep -q '"exception"'; then
+            echo "::error::Moodle.org API error: ${BODY}"
+            exit 1
+          fi
+
+          echo "Successfully published ${COMPONENT} ${TAG} to Moodle Plugins Directory!"

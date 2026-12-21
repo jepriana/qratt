@@ -78,14 +78,17 @@ class performance_test extends \advanced_testcase {
 
         $starttime = microtime(true);
         
-        // Simulate validation steps
-        $qrcode = qratt_generate_qr_code($meeting->id, time() + 60);
+        // Simulate validation steps using HMAC-SHA256 qr_service.
+        $now = time();
+        $expiry = $now + 30;
+        $qrcode = qratt_generate_qr_code($meeting->id, $expiry);
         $url = new \moodle_url($qrcode);
         $token = $url->get_param('token');
-        $meetingid = $url->get_param('meeting');
-        
-        $salt = qratt_get_encryption_key();
-        $validtoken = md5($meetingid . (time() + 60) . $salt);
+        $meetingid = (int)$url->get_param('meeting');
+
+        $meetingobj = (object)['id' => $meetingid, 'qrexpiry' => $expiry];
+        $verification = \mod_qratt\local\qr_service::verify_token($meetingobj, $token, $now + 5);
+        $this->assertTrue($verification['valid']);
         
         $endtime = microtime(true);
         $executiontime = $endtime - $starttime;

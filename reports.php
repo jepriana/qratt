@@ -15,21 +15,21 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Reports page for QR Attendance
+ * Reports page for QR Attendance (Bootstrap 5, Chart.js, Groups, At-Risk Filter & Dataformat Export).
  *
  * @package    mod_qratt
  * @copyright  2025 QR Attendance Team (I Wayan Jepriana)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-require_once(dirname(dirname(dirname(__FILE__))).'/config.php');
-require_once(dirname(__FILE__).'/lib.php');
+require_once(dirname(dirname(dirname(__FILE__))) . '/config.php');
+require_once(dirname(__FILE__) . '/lib.php');
 
 $id = required_param('id', PARAM_INT);
 $action = optional_param('action', 'overview', PARAM_ALPHA);
-$meetingid = optional_param('meetingid', 0, PARAM_INT);
-$userid = optional_param('userid', 0, PARAM_INT);
 $download = optional_param('download', '', PARAM_ALPHA);
+$atriskonly = optional_param('atrisk', 0, PARAM_BOOL);
+$search = trim(optional_param('search', '', PARAM_TEXT));
 
 $cm = get_coursemodule_from_id('qratt', $id, 0, false, MUST_EXIST);
 $course = $DB->get_record('course', array('id' => $cm->course), '*', MUST_EXIST);
@@ -40,389 +40,442 @@ require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/qratt:viewreports', $context);
 
+$currentgroup = groups_get_activity_group($cm, true);
+$threshold = !empty($qratt->completionattendance) ? (int)$qratt->completionattendance : 75;
+
 $PAGE->set_url('/mod/qratt/reports.php', array('id' => $cm->id, 'action' => $action));
 $PAGE->set_title(format_string($qratt->name));
 $PAGE->set_heading(format_string($course->fullname));
+$PAGE->set_context($context);
 
-// Dapatkan ID peran siswa sekali untuk digunakan di seluruh skrip.
-$studentrole = $DB->get_record('role', array('shortname' => 'student'));
-if (!$studentrole) {
-    // Tangani kesalahan jika peran siswa tidak ditemukan.
-    print_error('rolenotfound', 'qratt');
-}
-$studentroleid = $studentrole->id;
+$meetings = $DB->get_records('qratt_meetings', array('qrattid' => $qratt->id), 'meetingnumber ASC');
+$students = \mod_qratt\local\attendance_service::get_students($context, (int)$currentgroup);
+$matrix = \mod_qratt\local\attendance_service::get_attendance_matrix(array_keys($meetings), array_keys($students));
 
-// Tangani unduhan
-if ($download == 'csv') {
-    require_once($CFG->libdir . '/csvlib.class.php');
-    
+// Handle native Moodle dataformat downloads (CSV, Excel XLSX, ODS, JSON).
+if (!empty($download)) {
     $filename = clean_filename($qratt->name . '_attendance_' . date('Y-m-d'));
-    $csvexport = new csv_export_writer();
-    $csvexport->set_filename($filename);
-    
-    // Add institution information to CSV if enabled
-    $institutioninfo = qratt_get_institution_info();
-    if ($institutioninfo->includeinreports && !empty($institutioninfo->name)) {
-        $csvexport->add_data(array(get_string('institutionname', 'mod_qratt'), $institutioninfo->name));
-        if (!empty($institutioninfo->address)) {
-            $csvexport->add_data(array(get_string('institutionaddress', 'mod_qratt'), $institutioninfo->address));
-        }
-        if (!empty($institutioninfo->phone)) {
-            $csvexport->add_data(array(get_string('institutionphone', 'mod_qratt'), $institutioninfo->phone));
-        }
-        if (!empty($institutioninfo->fax)) {
-            $csvexport->add_data(array(get_string('institutionfax', 'mod_qratt'), $institutioninfo->fax));
-        }
-        $csvexport->add_data(array()); // Empty line
-    }
-    
-    // Add report information
-    $csvexport->add_data(array(get_string('qrattname', 'mod_qratt'), $qratt->name));
-    $csvexport->add_data(array(get_string('course'), $course->fullname));
-    $csvexport->add_data(array(get_string('reportdate', 'mod_qratt'), userdate(time())));
-    $csvexport->add_data(array()); // Empty line
-    
-    // Dapatkan semua pertemuan
-    $meetings = $DB->get_records('qratt_meetings', array('qrattid' => $qratt->id), 'meetingnumber ASC');
-    
-    // Dapatkan hanya siswa yang terdaftar di kursus
-    $students = get_enrolled_users($context, 'mod/qratt:canbelisted', 0, 'u.id, u.firstname, u.lastname, u.email', 'u.lastname, u.firstname');
-    $students = qratt_filter_students_only($students, $context);
-    
-    // Buat header CSV
-    $headers = array(get_string('firstname'), get_string('lastname'), get_string('email'));
+
+    $columns = array(
+        'firstname' => get_string('firstname'),
+        'lastname' => get_string('lastname'),
+        'email' => get_string('email'),
+    );
     foreach ($meetings as $meeting) {
-        $headers[] = get_string('meeting', 'qratt') . ' ' . $meeting->meetingnumber;
+        $columns['meeting_' . (int)$meeting->meetingnumber] = get_string('meeting', 'qratt') . ' ' . (int)$meeting->meetingnumber;
     }
-    $headers[] = get_string('totalpresent', 'qratt');
-    $headers[] = get_string('totalabsent', 'qratt');
-    $headers[] = get_string('percentage', 'qratt');
-    
-    $csvexport->add_data($headers);
-    
-    // Buat data CSV
-    foreach ($students as $user) { 
-        $row = array($user->firstname, $user->lastname, $user->email);
-        
-        $totalpresent = 0;
-        $totalexcused = 0;
-        
+    $columns['totalpresent'] = get_string('totalpresent', 'qratt');
+    $columns['totalabsent'] = get_string('totalabsent', 'qratt');
+    $columns['percentage'] = get_string('percentage', 'qratt');
+
+    $rows = array();
+    $totalmeetings = count($meetings);
+    foreach ($students as $user) {
+        $row = array(
+            'firstname' => $user->firstname,
+            'lastname' => $user->lastname,
+            'email' => $user->email,
+        );
+
+        $present = $late = $excused = $sick = 0;
         foreach ($meetings as $meeting) {
-            $attendance = $DB->get_record('qratt_attendance', 
-                array('meetingid' => $meeting->id, 'userid' => $user->id));
-            
-            if ($attendance) {
-                switch ($attendance->status) {
+            $rec = $matrix[(int)$meeting->id][(int)$user->id] ?? null;
+            $key = 'meeting_' . (int)$meeting->meetingnumber;
+            if ($rec) {
+                switch ((int)$rec->status) {
                     case QRATT_STATUS_PRESENT:
-                        $row[] = get_string('present', 'qratt');
-                        $totalpresent++;
+                        $row[$key] = get_string('present', 'qratt');
+                        $present++;
                         break;
                     case QRATT_STATUS_LATE:
-                        $row[] = get_string('late', 'qratt');
-                        $totalpresent++;
+                        $row[$key] = get_string('late', 'qratt');
+                        $late++;
                         break;
                     case QRATT_STATUS_EXCUSED:
-                        $row[] = get_string('excused', 'qratt');
-                        $totalexcused++;
+                        $row[$key] = get_string('excused', 'qratt');
+                        $excused++;
+                        break;
+                    case QRATT_STATUS_SICK:
+                        $row[$key] = get_string('sick', 'qratt');
+                        $sick++;
                         break;
                     default:
-                        $row[] = get_string('absent', 'qratt');
+                        $row[$key] = get_string('absent', 'qratt');
                 }
             } else {
-                $row[] = get_string('absent', 'qratt');
+                $row[$key] = get_string('absent', 'qratt');
             }
         }
-        
-        $totalmeetings = count($meetings);
-        // Hitung total absent yang benar
-        $totalabsent = $totalmeetings - $totalpresent - $totalexcused;
-        // Hitung persentase berdasarkan pertemuan yang tidak diizinkan
-        $attendable_meetings = $totalmeetings - $totalexcused;
-        $percentage = $attendable_meetings > 0 ? round(($totalpresent / $attendable_meetings) * 100, 2) : 0;
-        
-        $row[] = $totalpresent;
-        $row[] = $totalabsent;
-        $row[] = $percentage . '%';
-        
-        $csvexport->add_data($row);
+
+        $totalpresent = $present + $late;
+        $totalabsent = max(0, $totalmeetings - $totalpresent - $excused - $sick);
+        $percentage = \mod_qratt\local\attendance_service::calculate_percentage($present, $late, $excused, $totalmeetings, $sick);
+
+        $row['totalpresent'] = $totalpresent;
+        $row['totalabsent'] = $totalabsent;
+        $row['percentage'] = $percentage . '%';
+        $rows[] = $row;
     }
-    
-    $csvexport->download_file();
+
+    \core\dataformat::download_data($filename, $download, $columns, $rows);
     exit;
 }
 
-// Output dimulai di sini
 echo $OUTPUT->header();
 
-// Tampilkan tab navigasi
-$tabs = array();
-$tabs[] = new tabobject('meetings', new moodle_url('/mod/qratt/meetings.php', array('id' => $cm->id)), 
-                        get_string('meetings', 'qratt'));
-$tabs[] = new tabobject('reports', new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id)), 
-                        get_string('reports', 'qratt'));
+// Sub-navigation pills for report views.
+$subnav = html_writer::start_tag('ul', array('class' => 'nav nav-pills mb-3'));
+foreach (array('overview' => 'overview', 'bymeeting' => 'bymeeting', 'bystudent' => 'bystudent') as $key => $strkey) {
+    $active = ($action === $key) ? ' active' : '';
+    $subnav .= html_writer::tag('li',
+        html_writer::link(
+            new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id, 'action' => $key)),
+            get_string($strkey, 'qratt'),
+            array('class' => 'nav-link' . $active)
+        ),
+        array('class' => 'nav-item')
+    );
+}
+$subnav .= html_writer::end_tag('ul');
+echo $subnav;
 
-echo $OUTPUT->tabtree($tabs, 'reports');
-
-// Sub-navigasi untuk laporan
-$reporttabs = array();
-$reporttabs[] = new tabobject('overview', new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id, 'action' => 'overview')), 
-                             get_string('overview', 'qratt'));
-$reporttabs[] = new tabobject('bymeeting', new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id, 'action' => 'bymeeting')), 
-                             get_string('bymeeting', 'qratt'));
-$reporttabs[] = new tabobject('bystudent', new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id, 'action' => 'bystudent')), 
-                             get_string('bystudent', 'qratt'));
-
-echo $OUTPUT->tabtree($reporttabs, $action, null, null, true);
+groups_print_activity_menu($cm, new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id, 'action' => $action)));
 
 switch ($action) {
     case 'bymeeting':
-        // Laporan per pertemuan
         echo $OUTPUT->heading(get_string('reportbymeeting', 'qratt'), 2);
-        
-        $meetings = $DB->get_records('qratt_meetings', array('qrattid' => $qratt->id), 'meetingnumber ASC');
-        
+
         if (!$meetings) {
             echo $OUTPUT->notification(get_string('nomeetings', 'qratt'), 'notifymessage');
             break;
         }
-        
-        // Dapatkan semua siswa sekali
-        $students = get_enrolled_users($context, 'mod/qratt:canbelisted', 0, 'u.id, u.firstname, u.lastname, u.email', 'u.lastname, u.firstname');
-        $students = qratt_filter_students_only($students, $context);
 
         foreach ($meetings as $meeting) {
-            echo $OUTPUT->heading(get_string('meeting', 'qratt') . ' ' . $meeting->meetingnumber . ': ' . $meeting->topic, 3);
-            
+            echo $OUTPUT->heading(
+                get_string('meeting', 'qratt') . ' ' . (int)$meeting->meetingnumber . ': ' . format_string($meeting->topic),
+                3
+            );
+
             $table = new html_table();
+            $table->attributes['class'] = 'table table-hover align-middle generaltable';
             $table->head = array(
                 get_string('student', 'qratt'),
                 get_string('email'),
                 get_string('status', 'qratt'),
-                get_string('scantime', 'qratt')
+                get_string('scantime', 'qratt'),
             );
-            
-            $present = 0;
-            $late = 0;
-            $excused = 0;
-            $absent = 0;
-            
+
+            $present = $late = $excused = $sick = $absent = 0;
+
             foreach ($students as $student) {
-                // Dapatkan data kehadiran untuk siswa ini di pertemuan ini
-                $attendance = $DB->get_record('qratt_attendance', 
-                    array('meetingid' => $meeting->id, 'userid' => $student->id));
-                
+                $attendance = $matrix[(int)$meeting->id][(int)$student->id] ?? null;
                 $statustext = get_string('absent', 'qratt');
+                $badgeclass = 'text-bg-danger';
                 $scantime = '-';
-                
+
                 if ($attendance) {
-                    switch ($attendance->status) {
+                    switch ((int)$attendance->status) {
                         case QRATT_STATUS_PRESENT:
                             $statustext = get_string('present', 'qratt');
+                            $badgeclass = 'text-bg-success';
                             $present++;
                             break;
                         case QRATT_STATUS_LATE:
                             $statustext = get_string('late', 'qratt');
+                            $badgeclass = 'text-bg-warning';
                             $late++;
                             break;
                         case QRATT_STATUS_EXCUSED:
                             $statustext = get_string('excused', 'qratt');
+                            $badgeclass = 'text-bg-info';
                             $excused++;
+                            break;
+                        case QRATT_STATUS_SICK:
+                            $statustext = get_string('sick', 'qratt');
+                            $badgeclass = 'text-bg-primary';
+                            $sick++;
                             break;
                         default:
                             $absent++;
                     }
-                    
-                    if ($attendance->scantime) {
+                    if (!empty($attendance->scantime)) {
                         $scantime = userdate($attendance->scantime, get_string('strftimedatetimeshort'));
                     }
                 } else {
                     $absent++;
                 }
-                
+
                 $table->data[] = array(
-                    $student->firstname . ' ' . $student->lastname,
-                    $student->email,
-                    $statustext,
-                    $scantime
+                    s(fullname($student)),
+                    s($student->email),
+                    html_writer::span($statustext, 'badge ' . $badgeclass),
+                    $scantime,
                 );
             }
-            
+
             echo html_writer::table($table);
-            
-            // Ringkasan
-            $total = count($students);
+
             echo html_writer::div(
                 html_writer::tag('strong', get_string('summary', 'qratt') . ': ') .
                 get_string('present', 'qratt') . ': ' . $present . ' | ' .
                 get_string('late', 'qratt') . ': ' . $late . ' | ' .
                 get_string('excused', 'qratt') . ': ' . $excused . ' | ' .
+                get_string('sick', 'qratt') . ': ' . $sick . ' | ' .
                 get_string('absent', 'qratt') . ': ' . $absent . ' | ' .
-                get_string('total') . ': ' . $total,
-                'meeting-summary mb-4 p-2 bg-light'
+                get_string('total') . ': ' . count($students),
+                'meeting-summary mb-4 p-2 bg-light rounded border'
             );
         }
         break;
-        
+
     case 'bystudent':
-        // Laporan per siswa
         echo $OUTPUT->heading(get_string('reportbystudent', 'qratt'), 2);
-        
-        // Dapatkan siswa yang terdaftar di kursus
-        $students = get_enrolled_users($context, 'mod/qratt:canbelisted', 0, 'u.id, u.firstname, u.lastname, u.email', 'u.lastname, u.firstname');
-        $students = qratt_filter_students_only($students, $context);
-        
-        $meetings = $DB->get_records('qratt_meetings', array('qrattid' => $qratt->id), 'meetingnumber ASC');
-        
+
         if (!$students) {
             echo $OUTPUT->notification(get_string('nousers', 'qratt'), 'notifymessage');
             break;
         }
-        
         if (!$meetings) {
             echo $OUTPUT->notification(get_string('nomeetings', 'qratt'), 'notifymessage');
             break;
         }
-        
+
+        // Search & At-Risk filter bar.
+        echo html_writer::start_tag('form', array('method' => 'get', 'action' => new moodle_url('/mod/qratt/reports.php'), 'class' => 'card card-body mb-3 shadow-sm'));
+        echo html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'id', 'value' => $cm->id));
+        echo html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'action', 'value' => 'bystudent'));
+        echo html_writer::start_div('d-flex flex-wrap align-items-center gap-3');
+        echo html_writer::empty_tag('input', array(
+            'type' => 'search',
+            'name' => 'search',
+            'value' => $search,
+            'class' => 'form-control',
+            'style' => 'max-width: 280px;',
+            'placeholder' => get_string('searchstudents', 'qratt'),
+        ));
+        $atriskattrs = array('type' => 'checkbox', 'name' => 'atrisk', 'value' => '1', 'id' => 'atrisk-filter', 'class' => 'form-check-input');
+        if ($atriskonly) {
+            $atriskattrs['checked'] = 'checked';
+        }
+        echo html_writer::div(
+            html_writer::empty_tag('input', $atriskattrs) .
+            html_writer::tag('label', get_string('filteratrisk', 'qratt', $threshold), array('for' => 'atrisk-filter', 'class' => 'form-check-label')),
+            'form-check'
+        );
+        echo html_writer::tag('button', get_string('applyfilter', 'qratt'), array('type' => 'submit', 'class' => 'btn btn-primary btn-sm'));
+        echo html_writer::end_div();
+        echo html_writer::end_tag('form');
+
         $table = new html_table();
+        $table->attributes['class'] = 'table table-hover align-middle generaltable';
         $table->head = array(
             get_string('student', 'qratt'),
-            get_string('email')
+            get_string('email'),
         );
-        
-        // Tambahkan kolom pertemuan
         foreach ($meetings as $meeting) {
-            $table->head[] = get_string('meeting', 'qratt') . ' ' . $meeting->meetingnumber;
+            $table->head[] = 'M' . (int)$meeting->meetingnumber;
         }
-        
         $table->head[] = get_string('totalpresent', 'qratt');
         $table->head[] = get_string('percentage', 'qratt');
-        
+
+        $totalmeetings = count($meetings);
+        $searchlower = core_text::strtolower($search);
+
         foreach ($students as $user) {
-            $row = array(
-                $user->firstname . ' ' . $user->lastname,
-                $user->email
-            );
-            
-            $totalpresent = 0;
-            $totalexcused = 0; 
-            
+            $fullname = fullname($user);
+            if ($searchlower !== '' &&
+                strpos(core_text::strtolower($fullname . ' ' . $user->email), $searchlower) === false) {
+                continue;
+            }
+
+            $present = $late = $excused = $sick = 0;
+            $meetingcells = array();
+
             foreach ($meetings as $meeting) {
-                $attendance = $DB->get_record('qratt_attendance', 
-                    array('meetingid' => $meeting->id, 'userid' => $user->id));
-                
+                $attendance = $matrix[(int)$meeting->id][(int)$user->id] ?? null;
                 if ($attendance) {
-                    switch ($attendance->status) {
+                    switch ((int)$attendance->status) {
                         case QRATT_STATUS_PRESENT:
-                            $row[] = html_writer::span(get_string('present', 'qratt'), 'badge badge-success');
-                            $totalpresent++;
+                            $meetingcells[] = html_writer::span(get_string('present', 'qratt'), 'badge text-bg-success');
+                            $present++;
                             break;
                         case QRATT_STATUS_LATE:
-                            $row[] = html_writer::span(get_string('late', 'qratt'), 'badge badge-warning');
-                            $totalpresent++;
+                            $meetingcells[] = html_writer::span(get_string('late', 'qratt'), 'badge text-bg-warning');
+                            $late++;
                             break;
                         case QRATT_STATUS_EXCUSED:
-                            $row[] = html_writer::span(get_string('excused', 'qratt'), 'badge badge-info');
-                            $totalexcused++;
+                            $meetingcells[] = html_writer::span(get_string('excused', 'qratt'), 'badge text-bg-info');
+                            $excused++;
+                            break;
+                        case QRATT_STATUS_SICK:
+                            $meetingcells[] = html_writer::span(get_string('sick', 'qratt'), 'badge text-bg-primary');
+                            $sick++;
                             break;
                         default:
-                            $row[] = html_writer::span(get_string('absent', 'qratt'), 'badge badge-danger');
+                            $meetingcells[] = html_writer::span(get_string('absent', 'qratt'), 'badge text-bg-danger');
                     }
                 } else {
-                    $row[] = html_writer::span(get_string('absent', 'qratt'), 'badge badge-danger');
+                    $meetingcells[] = html_writer::span(get_string('absent', 'qratt'), 'badge text-bg-danger');
                 }
             }
-            
-            $totalmeetings = count($meetings);
-            $attendable_meetings = $totalmeetings - $totalexcused; 
-            $percentage = $attendable_meetings > 0 ? round(($totalpresent / $attendable_meetings) * 100, 2) : 0;
-            
-            $row[] = $totalpresent . '/' . $attendable_meetings;
-            $row[] = $percentage . '%';
-            
+
+            $attendable = $totalmeetings - $excused - $sick;
+            $percentage = \mod_qratt\local\attendance_service::calculate_percentage($present, $late, $excused, $totalmeetings, $sick);
+
+            if ($atriskonly && $percentage >= $threshold) {
+                continue;
+            }
+
+            $pctbadge = ($percentage < $threshold) ? 'text-bg-danger' : 'text-bg-success';
+            $row = array_merge(
+                array(s($fullname), s($user->email)),
+                $meetingcells,
+                array(($present + $late) . '/' . $attendable, html_writer::span($percentage . '%', 'badge ' . $pctbadge))
+            );
             $table->data[] = $row;
         }
-        
-        echo html_writer::table($table);
+
+        if (empty($table->data)) {
+            echo $OUTPUT->notification(get_string('nodata', 'qratt'), 'notifymessage');
+        } else {
+            echo html_writer::table($table);
+        }
         break;
-        
+
     default:
-        // Laporan ringkasan
         echo $OUTPUT->heading(get_string('attendanceoverview', 'qratt'), 2);
-        
-        // Dapatkan siswa yang terdaftar di kursus
-        $students = get_enrolled_users($context, 'mod/qratt:canbelisted', 0, 'u.id', 'u.lastname');
-        $students = qratt_filter_students_only($students, $context);
+
         $totalstudents = count($students);
-        
-        // Perbaikan: Pastikan pertemuan diurutkan di sini.
-        $meetings = $DB->get_records('qratt_meetings', array('qrattid' => $qratt->id), 'meetingnumber ASC');
         $totalmeetings = count($meetings);
-        
-        if ($totalmeetings == 0 || $totalstudents == 0) {
+
+        if ($totalmeetings === 0 || $totalstudents === 0) {
             echo $OUTPUT->notification(get_string('nodata', 'qratt'), 'notifymessage');
             break;
         }
-        
-        // Dapatkan semua data kehadiran untuk siswa
-        $studentids = array_keys($students);
-        if (empty($studentids)) {
-            $attendances = [];
-        } else {
-            // Perbaikan: Menambahkan 'a.id' ke SELECT untuk memastikan kunci unik
-            $sql = 'SELECT a.id, a.meetingid, a.userid, a.status FROM {qratt_attendance} a WHERE a.userid IN (' . implode(',', $studentids) . ') AND a.meetingid IN (' . implode(',', array_keys($meetings)) . ')';
-            $attendances = $DB->get_records_sql($sql);
+
+        $present = $late = $excused = $sick = 0;
+        $meetingsummaryrows = array();
+        $chartlabels = array();
+        $chartrates = array();
+
+        foreach ($meetings as $meeting) {
+            $mpresent = $mlate = $mexcused = $msick = 0;
+            $meetingrecords = $matrix[(int)$meeting->id] ?? array();
+
+            foreach ($meetingrecords as $record) {
+                switch ((int)$record->status) {
+                    case QRATT_STATUS_PRESENT:
+                        $mpresent++;
+                        break;
+                    case QRATT_STATUS_LATE:
+                        $mlate++;
+                        break;
+                    case QRATT_STATUS_EXCUSED:
+                        $mexcused++;
+                        break;
+                    case QRATT_STATUS_SICK:
+                        $msick++;
+                        break;
+                }
+            }
+
+            $present += $mpresent;
+            $late += $mlate;
+            $excused += $mexcused;
+            $sick += $msick;
+
+            $mabsent = max(0, $totalstudents - ($mpresent + $mlate + $mexcused + $msick));
+            $mpercentage = \mod_qratt\local\attendance_service::calculate_percentage($mpresent, $mlate, $mexcused, $totalstudents, $msick);
+
+            $chartlabels[] = get_string('meeting', 'qratt') . ' ' . (int)$meeting->meetingnumber;
+            $chartrates[] = $mpercentage;
+
+            $meetingsummaryrows[] = array(
+                (int)$meeting->meetingnumber,
+                format_string($meeting->topic),
+                userdate($meeting->meetingdate, get_string('strftimedaydate')),
+                $mpresent,
+                $mlate,
+                $mexcused,
+                $msick,
+                $mabsent,
+                $mpercentage . '%',
+            );
         }
 
-        // Hitung statistik keseluruhan dari data kehadiran yang difilter
-        $present = 0;
-        $late = 0;
-        $excused = 0;
-        
-        foreach ($attendances as $record) {
-            switch ($record->status) {
-                case QRATT_STATUS_PRESENT:
-                    $present++;
-                    break;
-                case QRATT_STATUS_LATE:
-                    $late++;
-                    break;
-                case QRATT_STATUS_EXCUSED:
-                    $excused++;
-                    break;
-            }
-        }
-        
-        // Hitung total dan persentase
         $totalexpected = $totalmeetings * $totalstudents;
-        $totalrecorded = $present + $late + $excused;
-        $totalabsent = $totalexpected - $totalrecorded;
-        
-        $overallpercentage = $totalexpected > 0 ? round((($present + $late) / $totalexpected) * 100, 2) : 0;
-        
-        // Tampilkan statistik
+        $totalabsent = max(0, $totalexpected - ($present + $late + $excused + $sick));
+        $overallpercentage = \mod_qratt\local\attendance_service::calculate_percentage($present, $late, $excused, $totalexpected, $sick);
+
+        // Modern Bootstrap 5 KPI Cards.
         echo html_writer::div(
-            html_writer::tag('div',
-                html_writer::tag('h4', get_string('overallstatistics', 'qratt')) .
-                html_writer::tag('p', get_string('totalmeetings', 'qratt') . ': ' . $totalmeetings) .
-                html_writer::tag('p', get_string('totalstudents', 'qratt') . ': ' . $totalstudents) .
-                html_writer::tag('p', get_string('overallattendance', 'qratt') . ': ' . $overallpercentage . '%'),
-                array('class' => 'col-md-4')
+            html_writer::div(
+                html_writer::div(
+                    html_writer::div(get_string('overallattendance', 'qratt'), 'small text-muted') .
+                    html_writer::div($overallpercentage . '%', 'fs-3 fw-bold text-primary'),
+                    'card-body'
+                ),
+                'col-6 col-md-3'
             ) .
-            html_writer::tag('div',
-                html_writer::tag('h4', get_string('attendancebreakdown', 'qratt')) .
-                html_writer::tag('p', get_string('present', 'qratt') . ': ' . $present) .
-                html_writer::tag('p', get_string('late', 'qratt') . ': ' . $late) .
-                html_writer::tag('p', get_string('excused', 'qratt') . ': ' . $excused) .
-                html_writer::tag('p', get_string('absent', 'qratt') . ': ' . $totalabsent),
-                array('class' => 'col-md-4')
+            html_writer::div(
+                html_writer::div(
+                    html_writer::div(get_string('totalmeetings', 'qratt'), 'small text-muted') .
+                    html_writer::div((string)$totalmeetings, 'fs-3 fw-bold'),
+                    'card-body'
+                ),
+                'col-6 col-md-3'
+            ) .
+            html_writer::div(
+                html_writer::div(
+                    html_writer::div(get_string('totalstudents', 'qratt'), 'small text-muted') .
+                    html_writer::div((string)$totalstudents, 'fs-3 fw-bold'),
+                    'card-body'
+                ),
+                'col-6 col-md-3'
+            ) .
+            html_writer::div(
+                html_writer::div(
+                    html_writer::div(get_string('attendancebreakdown', 'qratt'), 'small text-muted mb-1') .
+                    html_writer::span(get_string('present', 'qratt') . ': ' . $present, 'badge text-bg-success me-1') .
+                    html_writer::span(get_string('late', 'qratt') . ': ' . $late, 'badge text-bg-warning me-1') .
+                    html_writer::span(get_string('excused', 'qratt') . ': ' . $excused, 'badge text-bg-info me-1') .
+                    html_writer::span(get_string('sick', 'qratt') . ': ' . $sick, 'badge text-bg-primary me-1') .
+                    html_writer::span(get_string('absent', 'qratt') . ': ' . $totalabsent, 'badge text-bg-danger'),
+                    'card-body'
+                ),
+                'col-6 col-md-3'
             ),
-            'row statistics-overview mb-4'
+            'row g-3 mb-4 statistics-overview'
         );
-        
-        // Ringkasan per pertemuan
+
+        // Moodle Core Chart.js visualizations.
+        $barchart = new \core\chart_bar();
+        $barchart->set_title(get_string('attendancetrendchart', 'qratt'));
+        $barchart->add_series(new \core\chart_series(get_string('percentage', 'qratt'), $chartrates));
+        $barchart->set_labels($chartlabels);
+
+        $piechart = new \core\chart_pie();
+        $piechart->set_title(get_string('attendancebreakdown', 'qratt'));
+        $piechart->set_doughnut(true);
+        $piechart->add_series(new \core\chart_series(get_string('attendancebreakdown', 'qratt'), array($present, $late, $excused, $sick, $totalabsent)));
+        $piechart->set_labels(array(
+            get_string('present', 'qratt'),
+            get_string('late', 'qratt'),
+            get_string('excused', 'qratt'),
+            get_string('sick', 'qratt'),
+            get_string('absent', 'qratt'),
+        ));
+
+        echo html_writer::div(
+            html_writer::div(html_writer::div($OUTPUT->render_chart($barchart, false), 'card card-body shadow-sm h-100'), 'col-12 col-lg-8') .
+            html_writer::div(html_writer::div($OUTPUT->render_chart($piechart, false), 'card card-body shadow-sm h-100'), 'col-12 col-lg-4'),
+            'row g-3 mb-4'
+        );
+
         echo $OUTPUT->heading(get_string('meetingwisesummary', 'qratt'), 3);
-        
+
         $table = new html_table();
+        $table->attributes['class'] = 'table table-hover align-middle generaltable';
         $table->head = array(
             get_string('meetingnumber', 'qratt'),
             get_string('topic', 'qratt'),
@@ -430,65 +483,24 @@ switch ($action) {
             get_string('present', 'qratt'),
             get_string('late', 'qratt'),
             get_string('excused', 'qratt'),
+            get_string('sick', 'qratt'),
             get_string('absent', 'qratt'),
-            get_string('percentage', 'qratt')
+            get_string('percentage', 'qratt'),
         );
-        
-        foreach ($meetings as $meeting) {
-            $meeting_present = 0;
-            $meeting_late = 0;
-            $meeting_excused = 0;
-            
-            // Hitung kehadiran untuk siswa di pertemuan ini
-            foreach ($students as $student) {
-                $attendance = $DB->get_record('qratt_attendance', 
-                    array('meetingid' => $meeting->id, 'userid' => $student->id));
-                
-                if ($attendance) {
-                    switch ($attendance->status) {
-                        case QRATT_STATUS_PRESENT:
-                            $meeting_present++;
-                            break;
-                        case QRATT_STATUS_LATE:
-                            $meeting_late++;
-                            break;
-                        case QRATT_STATUS_EXCUSED:
-                            $meeting_excused++;
-                            break;
-                    }
-                }
-            }
-            
-            $meetingabsent = $totalstudents - ($meeting_present + $meeting_late + $meeting_excused);
-            $meetingpercentage = $totalstudents > 0 ? round((($meeting_present + $meeting_late) / $totalstudents) * 100, 2) : 0;
-            
-            $table->data[] = array(
-                $meeting->meetingnumber,
-                $meeting->topic,
-                userdate($meeting->meetingdate, get_string('strftimedaydate')),
-                $meeting_present,
-                $meeting_late,
-                $meeting_excused,
-                $meetingabsent,
-                $meetingpercentage . '%'
-            );
-        }
-        
+        $table->data = $meetingsummaryrows;
+
         echo html_writer::table($table);
         break;
 }
 
-// Tombol unduh
 echo html_writer::div(
-    $OUTPUT->single_button(
-        new moodle_url('/mod/qratt/reports.php', array('id' => $cm->id, 'download' => 'csv')),
-        get_string('downloadcsv', 'qratt'),
-        'get'
+    $OUTPUT->download_dataformat_selector(
+        get_string('downloadreportas', 'qratt'),
+        new moodle_url('/mod/qratt/reports.php'),
+        'download',
+        array('id' => $cm->id, 'action' => $action, 'group' => $currentgroup)
     ),
     'download-section mt-4'
 );
-
-?>
-<?php
 
 echo $OUTPUT->footer();

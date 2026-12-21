@@ -8,53 +8,56 @@
 //
 // Moodle is distributed in the hope that it will be useful,
 // but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * QR Code scanning endpoint for QR Attendance
- *
- * @package    mod_qratt
- * @copyright  2025 QR Attendance Team (I Wayan Jepriana)
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- */
+ * QR Code scanning endpoint for QR Attendance
+ *
+ * @package    mod_qratt
+ * @copyright  2025 QR Attendance Team (I Wayan Jepriana)
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
-require_once(dirname(dirname(dirname(__FILE__))).'/config.php');
-require_once(dirname(__FILE__).'/lib.php');
+require_once(dirname(dirname(dirname(__FILE__))) . '/config.php');
+require_once(dirname(__FILE__) . '/lib.php');
+require_once($CFG->libdir . '/completionlib.php');
 
-// Tangkap ID modul dan parameter lainnya dari URL
 $id = optional_param('id', 0, PARAM_INT);
-$token = required_param('token', PARAM_RAW);
-$meetingid = required_param('meeting', PARAM_INT);
-$qrurl = optional_param('qr-url', '', PARAM_URL); // Tambahkan untuk form manual (kompatibilitas)
+$token = optional_param('token', '', PARAM_ALPHANUMEXT);
+$meetingid = optional_param('meeting', 0, PARAM_INT);
+$qrurl = optional_param('qr-url', '', PARAM_URL);
 
-// Proses URL dari form manual jika ada
 if (!empty($qrurl)) {
     try {
-        $url_parts = new moodle_url($qrurl);
-        $meetingid = (int)$url_parts->get_param('meeting');
-        $token = (string)$url_parts->get_param('token');
+        $urlparts = new moodle_url($qrurl);
+        $parsedmeeting = (int)$urlparts->get_param('meeting');
+        $parsedtoken = (string)$urlparts->get_param('token');
+        if ($parsedmeeting > 0 && $parsedtoken !== '') {
+            $meetingid = $parsedmeeting;
+            $token = clean_param($parsedtoken, PARAM_ALPHANUMEXT);
+        }
     } catch (Exception $e) {
-        // Handle invalid URL
-        print_error('invalidqrurl', 'qratt', null, $e->getMessage());
+        throw new \moodle_exception('invalidqrurl', 'mod_qratt');
     }
-}
-
-// Validasi dan muat data yang diperlukan
-if (empty($meetingid)) {
-    $PAGE->set_title(get_string('error:meetingnotfound', 'qratt'));
-    echo $OUTPUT->header();
-    echo $OUTPUT->notification(get_string('error:meetingnotfound', 'qratt'), 'notifyproblem');
-    echo $OUTPUT->footer();
-    exit;
 }
 
 require_login();
 
-// Get meeting and validate
+$PAGE->set_url('/mod/qratt/scan.php', array('token' => $token, 'meeting' => $meetingid, 'id' => $id));
+$PAGE->set_context(context_system::instance());
+
+if (empty($meetingid) || empty($token)) {
+    $PAGE->set_title(get_string('qrinvalid', 'qratt'));
+    echo $OUTPUT->header();
+    echo $OUTPUT->notification(get_string('qrinvalid', 'qratt'), 'notifyproblem');
+    echo $OUTPUT->footer();
+    exit;
+}
+
 $meeting = $DB->get_record('qratt_meetings', array('id' => $meetingid));
 if (!$meeting) {
     $PAGE->set_title(get_string('error:meetingnotfound', 'qratt'));
@@ -63,209 +66,205 @@ if (!$meeting) {
     echo $OUTPUT->footer();
     exit;
 }
+
 $qratt = $DB->get_record('qratt', array('id' => $meeting->qrattid), '*', MUST_EXIST);
 $course = $DB->get_record('course', array('id' => $qratt->course), '*', MUST_EXIST);
-
-// Muat CM dari instansinya. Ini akan mengatasi masalah ID yang hilang.
 $cm = get_coursemodule_from_instance('qratt', $qratt->id, $course->id, false, MUST_EXIST);
 
-// Check if user is enrolled in the course
-$context = context_course::instance($course->id);
-if (!is_enrolled($context, $USER->id)) {
-    $PAGE->set_title(get_string('scanqr', 'qratt'));
-    echo $OUTPUT->header();
-    echo $OUTPUT->notification(get_string('error:notenrolledincourse', 'qratt', $course->fullname), 'notifyproblem');
-    echo $OUTPUT->footer();
-    exit;
-}
-
+$coursecontext = context_course::instance($course->id);
 $modulecontext = context_module::instance($cm->id);
-require_capability('mod/qratt:takeattendance', $modulecontext);
 
-// Check if user has student role (prevent teachers from being marked as attendees)
-$studentrole = $DB->get_record('role', array('shortname' => 'student'));
-if (!$studentrole) {
-    print_error('error:rolenotfound', 'qratt');
-}
-
-// Check if user is enrolled as a student in this course
-if (!user_has_role_assignment($USER->id, $studentrole->id, $context->id)) {
-    print_error('onlystudentscanattend', 'qratt');
-}
-
-// Setel informasi halaman Moodle
 $PAGE->set_url('/mod/qratt/scan.php', array('token' => $token, 'meeting' => $meetingid, 'id' => $cm->id));
+$PAGE->set_context($modulecontext);
+$PAGE->set_cm($cm, $course);
 $PAGE->set_title(get_string('scanqr', 'qratt'));
 $PAGE->set_heading(format_string($course->fullname));
-$PAGE->set_context($modulecontext);
-$PAGE->set_cm($cm); // Tambahkan baris ini untuk memvalidasi cm
 
-$currenttime = time();
-
-// Check if meeting is active
-if ($meeting->status != QRATT_MEETING_ACTIVE) {
-    $PAGE->set_title(get_string('error:meetingnotactive', 'qratt'));
+if (!is_enrolled($coursecontext, $USER->id)) {
     echo $OUTPUT->header();
-    echo $OUTPUT->notification(get_string('error:meetingnotactive', 'qratt'), 'notifyproblem');
+    echo $OUTPUT->notification(get_string('error:notenrolledincourse', 'qratt', format_string($course->fullname)), 'notifyproblem');
     echo $OUTPUT->footer();
     exit;
 }
 
-// Time window: token valid only within its 60s lifetime
-$windowstart = $meeting->qrexpiry - 60;
-if ($currenttime > $meeting->qrexpiry || $currenttime < $windowstart) {
-    $PAGE->set_title(get_string('qrexpired', 'qratt'));
-    echo $OUTPUT->header();
-    echo $OUTPUT->notification(get_string('qrexpired', 'qratt'), 'notifyproblem');
-    echo $OUTPUT->footer();
-    exit;
+require_capability('mod/qratt:takeattendance', $modulecontext);
+
+if (has_capability('mod/qratt:manage', $modulecontext) || !has_capability('mod/qratt:canbelisted', $modulecontext)) {
+    throw new \moodle_exception('onlystudentscanattend', 'mod_qratt');
 }
 
-// Validate token against current meeting qrexpiry
-$salt = qratt_get_encryption_key();
-$expectedtoken = md5($meetingid . $meeting->qrexpiry . $salt);
-if (!hash_equals($token, $expectedtoken)) {
-    $PAGE->set_title(get_string('qrinvalid', 'qratt'));
+if (!\mod_qratt\local\attendance_service::is_ip_allowed($qratt)) {
+    $PAGE->set_title(get_string('error:subnetdenied', 'qratt'));
     echo $OUTPUT->header();
-    echo $OUTPUT->notification(get_string('qrinvalid', 'qratt'), 'notifyproblem');
-    echo $OUTPUT->footer();
-    exit;
-}
-
-// Check if user already marked attendance for this meeting
-$existingattendance = $DB->get_record('qratt_attendance', 
-    array('meetingid' => $meetingid, 'userid' => $USER->id));
-
-if ($existingattendance) {
-    $PAGE->set_title(get_string('alreadymarked', 'qratt'));
-    echo $OUTPUT->header();
-    echo $OUTPUT->notification(get_string('alreadymarked', 'qratt'), 'notifywarning');
-    
-    // Show current status
-    $statustext = get_string('present', 'qratt');
-    switch ($existingattendance->status) {
-        case QRATT_STATUS_PRESENT:
-            $statustext = get_string('present', 'qratt');
-            break;
-        case QRATT_STATUS_LATE:
-            $statustext = get_string('late', 'qratt');
-            break;
-        case QRATT_STATUS_EXCUSED:
-            $statustext = get_string('excused', 'qratt');
-            break;
-        case QRATT_STATUS_ABSENT:
-            $statustext = get_string('absent', 'qratt');
-            break;
-    }
-    
-    echo html_writer::div(
-        html_writer::tag('p', get_string('yourcurrentstatus', 'qratt') . ': ' . html_writer::tag('strong', $statustext)),
-        'current-status'
-    );
-    
+    echo $OUTPUT->notification(get_string('error:subnetdenied', 'qratt'), 'notifyproblem');
     echo $OUTPUT->continue_button(new moodle_url('/mod/qratt/view.php', array('id' => $cm->id)));
     echo $OUTPUT->footer();
     exit;
 }
 
-// Determine attendance status based on timing
-$attendancestatus = QRATT_STATUS_PRESENT;
-$meetingstart = $meeting->starttime ? $meeting->starttime : $meeting->meetingdate;
-$latethreshold = $meetingstart + $meeting->activeduration; // Use meeting's active duration for late threshold
+$currenttime = time();
 
+if ((int)$meeting->status !== QRATT_MEETING_ACTIVE) {
+    $PAGE->set_title(get_string('error:meetingnotactive', 'qratt'));
+    echo $OUTPUT->header();
+    echo $OUTPUT->notification(get_string('error:meetingnotactive', 'qratt'), 'notifyproblem');
+    echo $OUTPUT->continue_button(new moodle_url('/mod/qratt/view.php', array('id' => $cm->id)));
+    echo $OUTPUT->footer();
+    exit;
+}
+
+$verification = \mod_qratt\local\qr_service::verify_token($meeting, $token, $currenttime);
+if (!$verification['valid']) {
+    $errorstring = ($verification['reason'] === 'expired') ? 'qrexpired' : 'qrinvalid';
+    $PAGE->set_title(get_string($errorstring, 'qratt'));
+    echo $OUTPUT->header();
+    echo html_writer::div(
+        html_writer::tag('div',
+            html_writer::tag('i', '', array('class' => 'fa fa-exclamation-triangle text-danger qratt-status-icon')) .
+            html_writer::tag('h3', get_string($errorstring, 'qratt'), array('class' => 'mt-3')) .
+            html_writer::div(
+                html_writer::link(
+                    new moodle_url('/mod/qratt/scanner.php', array('id' => $cm->id)),
+                    get_string('scanagain', 'qratt'),
+                    array('class' => 'btn btn-primary btn-lg mt-3')
+                )
+            ),
+            array('class' => 'text-center')
+        ),
+        'card border-danger shadow-sm p-4 my-3'
+    );
+    echo $OUTPUT->footer();
+    exit;
+}
+
+$existingattendance = $DB->get_record('qratt_attendance',
+    array('meetingid' => $meetingid, 'userid' => $USER->id));
+
+if ($existingattendance) {
+    $PAGE->set_title(get_string('alreadymarked', 'qratt'));
+    echo $OUTPUT->header();
+
+    $statustext = get_string('present', 'qratt');
+    $badgeclass = 'text-bg-success';
+    switch ((int)$existingattendance->status) {
+        case QRATT_STATUS_PRESENT:
+            $statustext = get_string('present', 'qratt');
+            $badgeclass = 'text-bg-success';
+            break;
+        case QRATT_STATUS_LATE:
+            $statustext = get_string('late', 'qratt');
+            $badgeclass = 'text-bg-warning';
+            break;
+        case QRATT_STATUS_EXCUSED:
+            $statustext = get_string('excused', 'qratt');
+            $badgeclass = 'text-bg-info';
+            break;
+        case QRATT_STATUS_SICK:
+            $statustext = get_string('sick', 'qratt');
+            $badgeclass = 'text-bg-primary';
+            break;
+        case QRATT_STATUS_ABSENT:
+            $statustext = get_string('absent', 'qratt');
+            $badgeclass = 'text-bg-danger';
+            break;
+    }
+
+    echo html_writer::div(
+        html_writer::tag('div',
+            html_writer::tag('i', '', array('class' => 'fa fa-info-circle text-info qratt-status-icon')) .
+            html_writer::tag('h3', get_string('alreadymarked', 'qratt'), array('class' => 'mt-3')) .
+            html_writer::tag('p',
+                get_string('yourcurrentstatus', 'qratt') . ': ' . html_writer::span($statustext, 'badge ' . $badgeclass),
+                array('class' => 'lead mt-2')
+            ),
+            array('class' => 'text-center')
+        ),
+        'card border-info shadow-sm p-4 my-3'
+    );
+    echo html_writer::div(
+        $OUTPUT->single_button(new moodle_url('/mod/qratt/view.php', array('id' => $cm->id)),
+            get_string('continueto', 'qratt', format_string($qratt->name)), 'get'),
+        'text-center mt-3'
+    );
+    echo $OUTPUT->footer();
+    exit;
+}
+
+$attendancestatus = QRATT_STATUS_PRESENT;
+$meetingstart = $meeting->starttime ? (int)$meeting->starttime : (int)$meeting->meetingdate;
+$latethreshold = $meetingstart + (int)$meeting->activeduration;
 if ($currenttime > $latethreshold) {
     $attendancestatus = QRATT_STATUS_LATE;
 }
 
-// Mark attendance
 $attendancerecord = new stdClass();
 $attendancerecord->meetingid = $meetingid;
 $attendancerecord->userid = $USER->id;
 $attendancerecord->status = $attendancestatus;
 $attendancerecord->scantime = $currenttime;
+$attendancerecord->ipaddress = getremoteaddr();
 $attendancerecord->timecreated = $currenttime;
 $attendancerecord->timemodified = $currenttime;
 
-$DB->insert_record('qratt_attendance', $attendancerecord);
+$attendanceid = $DB->insert_record('qratt_attendance', $attendancerecord);
 
-// Success page
+$event = \mod_qratt\event\attendance_taken::create(array(
+    'objectid' => $attendanceid,
+    'context' => $modulecontext,
+    'other' => array(
+        'meetingid' => $meetingid,
+        'status' => $attendancestatus,
+    ),
+));
+$event->trigger();
+
+qratt_update_grades($qratt, $USER->id);
+
+// Update custom activity completion state if enabled.
+$completion = new completion_info($course);
+if ($completion->is_enabled($cm) && !empty($qratt->completionattendance)) {
+    $completion->update_state($cm, COMPLETION_COMPLETE, $USER->id);
+}
+
 $PAGE->set_title(get_string('attendancemarked', 'qratt'));
 echo $OUTPUT->header();
 
-echo $OUTPUT->heading(get_string('attendancemarked', 'qratt'), 2);
-
-$statustext = ($attendancestatus == QRATT_STATUS_PRESENT) ? 
-    get_string('present', 'qratt') : get_string('late', 'qratt');
+$islate = ($attendancestatus === QRATT_STATUS_LATE);
+$statustext = $islate ? get_string('late', 'qratt') : get_string('present', 'qratt');
+$cardborder = $islate ? 'border-warning' : 'border-success';
+$iconclass = $islate ? 'fa fa-clock-o text-warning qratt-status-icon' : 'fa fa-check-circle text-success qratt-status-icon';
+$badgeclass = $islate ? 'text-bg-warning' : 'text-bg-success';
 
 echo html_writer::div(
-    html_writer::tag('div', 
-        html_writer::tag('i', '', array('class' => 'fa fa-check-circle', 'style' => 'font-size: 48px; color: #28a745;')) .
+    html_writer::tag('div',
+        html_writer::tag('i', '', array('class' => $iconclass)) .
         html_writer::tag('h3', get_string('attendancemarked', 'qratt'), array('class' => 'mt-3')) .
-        html_writer::tag('p', get_string('yourstatus', 'qratt') . ': ' . html_writer::tag('strong', $statustext), array('class' => 'lead')),
+        html_writer::tag('p',
+            get_string('yourstatus', 'qratt') . ': ' . html_writer::span($statustext, 'badge ' . $badgeclass),
+            array('class' => 'lead mt-2')
+        ),
         array('class' => 'text-center')
     ),
-    array('class' => 'attendance-success p-4')
-);
-
-// Show meeting details
-echo html_writer::div(
-    html_writer::tag('h4', get_string('meetingdetails', 'qratt')) .
-    html_writer::tag('p', html_writer::tag('strong', get_string('meetingnumber', 'qratt') . ': ') . $meeting->meetingnumber) .
-    html_writer::tag('p', html_writer::tag('strong', get_string('topic', 'qratt') . ': ') . $meeting->topic) .
-    html_writer::tag('p', html_writer::tag('strong', get_string('date', 'qratt') . ': ') . userdate($meeting->meetingdate)) .
-    ($meeting->location ? html_writer::tag('p', html_writer::tag('strong', get_string('location', 'qratt') . ': ') . $meeting->location) : '') .
-    html_writer::tag('p', html_writer::tag('strong', get_string('scantime', 'qratt') . ': ') . userdate($currenttime)),
-    array('class' => 'meeting-details mt-4 p-3 bg-light')
+    'card ' . $cardborder . ' shadow-sm p-4 my-3'
 );
 
 echo html_writer::div(
-    $OUTPUT->single_button(new moodle_url('/mod/qratt/view.php', array('id' => $cm->id)), 
-                          get_string('continueto', 'qratt', $qratt->name), 'get'),
-    array('class' => 'continue-button mt-3 text-center')
+    html_writer::tag('h4', get_string('meetingdetails', 'qratt'), array('class' => 'h5 mb-3')) .
+    html_writer::tag('p', html_writer::tag('strong', get_string('meetingnumber', 'qratt') . ': ') . (int)$meeting->meetingnumber, array('class' => 'mb-1')) .
+    html_writer::tag('p', html_writer::tag('strong', get_string('topic', 'qratt') . ': ') . format_string($meeting->topic), array('class' => 'mb-1')) .
+    html_writer::tag('p', html_writer::tag('strong', get_string('date', 'qratt') . ': ') . userdate($meeting->meetingdate), array('class' => 'mb-1')) .
+    (!empty($meeting->location) ? html_writer::tag('p', html_writer::tag('strong', get_string('location', 'qratt') . ': ') . s($meeting->location), array('class' => 'mb-1')) : '') .
+    html_writer::tag('p', html_writer::tag('strong', get_string('scantime', 'qratt') . ': ') . userdate($currenttime), array('class' => 'mb-0')),
+    'card bg-light border-start border-4 border-primary p-3 mt-3'
 );
 
-?>
-<style>
-.attendance-success {
-    background: #f8f9fa;
-    border: 2px solid #28a745;
-    border-radius: 10px;
-    margin: 20px 0;
-}
+echo html_writer::div(
+    $OUTPUT->single_button(
+        new moodle_url('/mod/qratt/view.php', array('id' => $cm->id)),
+        get_string('continueto', 'qratt', format_string($qratt->name)),
+        'get'
+    ),
+    'text-center mt-4'
+);
 
-.meeting-details {
-    border-left: 4px solid #007bff;
-    border-radius: 5px;
-}
-
-.fa-check-circle {
-    animation: bounceIn 0.6s ease-in-out;
-}
-
-@keyframes bounceIn {
-    0% {
-        transform: scale(0.3);
-        opacity: 0;
-    }
-    50% {
-        transform: scale(1.05);
-    }
-    70% {
-        transform: scale(0.9);
-    }
-    100% {
-        transform: scale(1);
-        opacity: 1;
-    }
-}
-
-@media (max-width: 768px) {
-    .attendance-success {
-        margin: 10px;
-        padding: 20px;
-    }
-}
-</style>
-
-<?php
 echo $OUTPUT->footer();
