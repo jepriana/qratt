@@ -40,8 +40,8 @@ A Moodle 4.5+ activity module that enables lecturers to record and manage studen
 
 ## Requirements
 
-- **Moodle:** 4.5 or higher (`2024100700`)
-- **PHP:** 8.1 or higher (8.2 / 8.3 recommended)
+- **Moodle:** 4.5 LTS, 5.0, or 5.1 (`2024100700`+)
+- **PHP:** 8.2 – 8.4 (with `sodium` extension for Moodle 5.0+)
 - **Database:** PostgreSQL, MySQL, or MariaDB
 
 ## Installation

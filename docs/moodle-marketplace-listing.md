@@ -11,7 +11,7 @@ Siap salin-tempel (*copy-paste*) untuk halaman submission di **https://moodle.or
 | **Plugin Name** | QR Attendance |
 | **Frankenstyle Name** | `mod_qratt` |
 | **Plugin Type** | Activity module (`mod`) |
-| **Supported Moodle Versions** | Moodle 4.5+ (`2024100700`) |
+| **Supported Moodle Versions** | Moodle 4.5 LTS, 5.0, 5.1 (`[405, 501]`) |
 | **License** | GNU GPL v3 or later |
 | **Source Control URL** | `https://github.com/jepriana/qratt` |
 | **Bug Tracker URL** | `https://github.com/jepriana/qratt/issues` |
