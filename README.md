@@ -11,7 +11,8 @@ A Moodle 4.5+ activity module that enables lecturers to record and manage studen
 - **Local Rotating QR Codes (Zero External Dependencies):** Generates QR codes locally as inline SVG using Moodle's bundled `core_qrcode` library with HMAC-SHA256 tokens, configurable rotation interval (`10–300` seconds, default `30s`), and a rollover grace period (`5s`).
 - **Seamless Fullscreen AJAX Display:** QR codes rotate automatically via Moodle External Web Service (`mod_qratt_get_qr_code`) without exiting fullscreen mode, displaying a live scanned student counter (`scanned / total`).
 - **Flexible Meeting Management:** Create individual meetings or bulk-generate recurring sessions (daily, weekly, bi-weekly) with dynamic meeting numbering, per-meeting teacher assignment, active/late timing (`activeduration`), and scheduled auto-close for forgotten sessions.
-- **Anti-Proxy & Security Controls:** Optional IP/CIDR subnet restriction per activity or site-wide, IP audit logging, capability-based access control, and CSRF/XSS protection.
+- **Anti-Proxy & Security Controls:** Optional IP/CIDR subnet restriction, optional GPS geolocation radius (Haversine distance), IP audit logging, capability-based access control, and CSRF/XSS protection.
+- **Sick / Excused Leave Requests & Notifications:** Students can submit Sick (`Sakit`) or Excused (`Izin`) requests with supporting documents for lecturer approval, backed by Moodle Messaging API alerts (`excuse_decision` and weekly `atrisk_alert`).
 - **Full Moodle Integration:**
   - **Gradebook Sync** using status weights from `qratt_statuses` (`Present: 1.0`, `Late: 0.5`, `Absent/Excused: 0.0`).
   - **Groups Support** across manual attendance and all report views.

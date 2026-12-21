@@ -99,6 +99,9 @@ jobs:
           extensions: pgsql, intl, soap, gd, mbstring, curl, zip, sodium
           ini-values: max_input_vars=5000
 
+      - name: Install required en_AU.UTF-8 locale for Moodle PHPUnit
+        run: sudo locale-gen en_AU.UTF-8 && sudo update-locale
+
       - name: Install moodle-plugin-ci
         run: |
           composer create-project -n --no-dev --prefer-dist moodlehq/moodle-plugin-ci ci ^4

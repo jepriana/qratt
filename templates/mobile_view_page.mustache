@@ -1,6 +1,6 @@
 {{!
     @template mod_qratt/mobile_view_page
-    Ionic view template for the official Moodle Mobile App.
+    Ionic view template for the official Moodle Mobile App with native QR scanner and web fallback.
 }}
 <ion-card>
     <ion-card-header>
@@ -8,8 +8,11 @@
     </ion-card-header>
     <ion-card-content>
         {{#hasactive}}
-        <ion-button expand="block" color="success" href="{{scannerurl}}" core-link>
+        <ion-button expand="block" color="success" (click)="scanQrCode()">
             {{ 'plugin.mod_qratt.scanqrcode' | translate }}
+        </ion-button>
+        <ion-button expand="block" fill="outline" color="primary" href="{{scannerurl}}" core-link class="ion-margin-top">
+            {{ 'plugin.mod_qratt.openwebscanner' | translate }}
         </ion-button>
         {{/hasactive}}
         {{^hasactive}}

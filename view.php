@@ -128,6 +128,7 @@ $renderer = $PAGE->get_renderer('mod_qratt');
 $page = new \mod_qratt\output\student_overview_page(array(
     'hasactive' => $hasactive,
     'scannerurl' => (new moodle_url('/mod/qratt/scanner.php', array('id' => $cm->id)))->out(false),
+    'excuseurl' => (new moodle_url('/mod/qratt/excuse.php', array('id' => $cm->id)))->out(false),
     'stats' => $stats,
     'hasmeetings' => !empty($meetingrows),
     'meetings' => $meetingrows,

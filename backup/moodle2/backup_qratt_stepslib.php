@@ -38,7 +38,8 @@ class backup_qratt_activity_structure_step extends backup_activity_structure_ste
         $userinfo = $this->get_setting_value('userinfo');
 
         $qratt = new backup_nested_element('qratt', ['id'], [
-            'name', 'intro', 'introformat', 'grade', 'allowedsubnet', 'completionattendance',
+            'name', 'intro', 'introformat', 'grade', 'allowedsubnet',
+            'geolat', 'geolng', 'georadius', 'completionattendance',
             'semester', 'department', 'studyprogram', 'subject', 'credits',
             'classname', 'lecturer', 'dayofweek', 'scheduletime', 'room',
             'timemodified', 'timecreated',
@@ -56,24 +57,36 @@ class backup_qratt_activity_structure_step extends backup_activity_structure_ste
             'userid', 'status', 'scantime', 'ipaddress', 'timecreated', 'timemodified',
         ]);
 
+        $excuses = new backup_nested_element('excuses');
+        $excuse = new backup_nested_element('excuse', ['id'], [
+            'userid', 'requestedstatus', 'reason', 'approvalstatus',
+            'reviewerid', 'reviewnotes', 'timecreated', 'timemodified',
+        ]);
+
         $qratt->add_child($meetings);
         $meetings->add_child($meeting);
         $meeting->add_child($attendances);
         $attendances->add_child($attendance);
+        $meeting->add_child($excuses);
+        $excuses->add_child($excuse);
 
         $qratt->set_source_table('qratt', ['id' => backup::VAR_ACTIVITYID]);
         $meeting->set_source_table('qratt_meetings', ['qrattid' => backup::VAR_PARENTID]);
 
         if ($userinfo) {
             $attendance->set_source_table('qratt_attendance', ['meetingid' => backup::VAR_PARENTID]);
+            $excuse->set_source_table('qratt_excuses', ['meetingid' => backup::VAR_PARENTID]);
         }
 
         // Annotate user IDs.
         $meeting->annotate_ids('user', 'teacherid');
         $attendance->annotate_ids('user', 'userid');
+        $excuse->annotate_ids('user', 'userid');
+        $excuse->annotate_ids('user', 'reviewerid');
 
-        // Annotate intro files.
+        // Annotate files.
         $qratt->annotate_files('mod_qratt', 'intro', null);
+        $excuse->annotate_files('mod_qratt', 'excuseattachment', 'id');
 
         return $this->prepare_activity_structure($qratt);
     }

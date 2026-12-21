@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Plugin file serving functions for QR Attendance
+ * Plugin file serving functions for QR Attendance.
  *
  * @package    mod_qratt
  * @copyright  2025 QR Attendance Team (I Wayan Jepriana)
@@ -37,11 +37,11 @@ defined('MOODLE_INTERNAL') || die();
  * @return bool False if the file not found, sends the file otherwise.
  */
 function qratt_serve_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload, array $options = array()) {
-    // Require authenticated user.
-    require_login();
+    global $DB, $USER;
 
     // Handle institution logo files (system context, cached for 1 day).
     if ($filearea === 'institutionlogo') {
+        require_login();
         $systemcontext = context_system::instance();
 
         $fs = get_file_storage();
@@ -55,6 +55,36 @@ function qratt_serve_pluginfile($course, $cm, $context, $filearea, $args, $force
         }
 
         send_stored_file($file, 86400, 0, $forcedownload, $options);
+        return true;
+    }
+
+    // Handle student Sick / Excused supporting attachments (module context).
+    if ($filearea === 'excuseattachment') {
+        if ($context->contextlevel !== CONTEXT_MODULE) {
+            return false;
+        }
+        require_login($course, true, $cm);
+
+        $itemid = (int)array_shift($args);
+        $excuse = $DB->get_record('qratt_excuses', array('id' => $itemid));
+        if (!$excuse) {
+            return false;
+        }
+
+        // Only the submitting student or a user with manageattendances capability may view the attachment.
+        if ((int)$excuse->userid !== (int)$USER->id && !has_capability('mod/qratt:manageattendances', $context)) {
+            return false;
+        }
+
+        $filename = array_pop($args);
+        $filepath = empty($args) ? '/' : '/' . implode('/', $args) . '/';
+        $fs = get_file_storage();
+        $file = $fs->get_file($context->id, 'mod_qratt', $filearea, $itemid, $filepath, $filename);
+        if (!$file || $file->is_directory()) {
+            return false;
+        }
+
+        send_stored_file($file, 0, 0, true, $options);
         return true;
     }
 

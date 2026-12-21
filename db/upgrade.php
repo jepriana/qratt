@@ -302,5 +302,50 @@ function xmldb_qratt_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122202, 'qratt');
     }
 
+    // Upgrade to 3.0.0: add geolocation fields on qratt and qratt_excuses table.
+    if ($oldversion < 2026122203) {
+        $table = new xmldb_table('qratt');
+
+        $field = new xmldb_field('geolat', XMLDB_TYPE_NUMBER, '10, 7', null, null, null, null, 'allowedsubnet');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $field = new xmldb_field('geolng', XMLDB_TYPE_NUMBER, '10, 7', null, null, null, null, 'geolat');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $field = new xmldb_field('georadius', XMLDB_TYPE_INTEGER, '6', null, XMLDB_NOTNULL, null, '0', 'geolng');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        // Define table qratt_excuses.
+        $excusetable = new xmldb_table('qratt_excuses');
+        $excusetable->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $excusetable->add_field('meetingid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $excusetable->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $excusetable->add_field('requestedstatus', XMLDB_TYPE_INTEGER, '2', null, XMLDB_NOTNULL, null, '4');
+        $excusetable->add_field('reason', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $excusetable->add_field('approvalstatus', XMLDB_TYPE_INTEGER, '2', null, XMLDB_NOTNULL, null, '0');
+        $excusetable->add_field('reviewerid', XMLDB_TYPE_INTEGER, '10', null, null, null, null);
+        $excusetable->add_field('reviewnotes', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $excusetable->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $excusetable->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+
+        $excusetable->add_key('primary', XMLDB_KEY_PRIMARY, array('id'));
+        $excusetable->add_key('meetingid', XMLDB_KEY_FOREIGN, array('meetingid'), 'qratt_meetings', array('id'));
+        $excusetable->add_key('userid', XMLDB_KEY_FOREIGN, array('userid'), 'user', array('id'));
+        $excusetable->add_key('reviewerid', XMLDB_KEY_FOREIGN, array('reviewerid'), 'user', array('id'));
+        $excusetable->add_index('meetinguser', XMLDB_INDEX_UNIQUE, array('meetingid', 'userid'));
+
+        if (!$dbman->table_exists($excusetable)) {
+            $dbman->create_table($excusetable);
+        }
+
+        upgrade_mod_savepoint(true, 2026122203, 'qratt');
+    }
+
     return true;
 }

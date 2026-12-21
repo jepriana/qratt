@@ -65,6 +65,17 @@ class mobile {
             'stats' => $stats,
         ];
 
+        $js = '
+            this.scanQrCode = async () => {
+                if (this.CoreUtilsProvider && this.CoreUtilsProvider.scanQR) {
+                    const text = await this.CoreUtilsProvider.scanQR();
+                    if (text && text.indexOf("/mod/qratt/scan.php") !== -1) {
+                        this.CoreUtilsProvider.openInBrowser(text);
+                    }
+                }
+            };
+        ';
+
         return [
             'templates' => [
                 [
@@ -72,7 +83,7 @@ class mobile {
                     'html' => $OUTPUT->render_from_template('mod_qratt/mobile_view_page', $data),
                 ],
             ],
-            'javascript' => '',
+            'javascript' => $js,
             'otherdata' => '',
         ];
     }

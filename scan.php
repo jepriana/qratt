@@ -30,6 +30,10 @@ $id = optional_param('id', 0, PARAM_INT);
 $token = optional_param('token', '', PARAM_ALPHANUMEXT);
 $meetingid = optional_param('meeting', 0, PARAM_INT);
 $qrurl = optional_param('qr-url', '', PARAM_URL);
+$latparam = optional_param('lat', '', PARAM_RAW);
+$lngparam = optional_param('lng', '', PARAM_RAW);
+$lat = is_numeric($latparam) ? (float)$latparam : null;
+$lng = is_numeric($lngparam) ? (float)$lngparam : null;
 
 if (!empty($qrurl)) {
     try {
@@ -98,6 +102,15 @@ if (!\mod_qratt\local\attendance_service::is_ip_allowed($qratt)) {
     echo $OUTPUT->header();
     echo $OUTPUT->notification(get_string('error:subnetdenied', 'qratt'), 'notifyproblem');
     echo $OUTPUT->continue_button(new moodle_url('/mod/qratt/view.php', array('id' => $cm->id)));
+    echo $OUTPUT->footer();
+    exit;
+}
+
+if (!\mod_qratt\local\attendance_service::is_location_allowed($qratt, $lat, $lng)) {
+    $PAGE->set_title(get_string('error:geodenied', 'qratt'));
+    echo $OUTPUT->header();
+    echo $OUTPUT->notification(get_string('error:geodenied', 'qratt'), 'notifyproblem');
+    echo $OUTPUT->continue_button(new moodle_url('/mod/qratt/scanner.php', array('id' => $cm->id)));
     echo $OUTPUT->footer();
     exit;
 }

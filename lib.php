@@ -36,6 +36,11 @@ define('QRATT_MEETING_INACTIVE', 0);
 define('QRATT_MEETING_ACTIVE', 1);
 define('QRATT_MEETING_ENDED', 2);
 
+// Excuse / Sick leave approval constants.
+define('QRATT_EXCUSE_PENDING', 0);
+define('QRATT_EXCUSE_APPROVED', 1);
+define('QRATT_EXCUSE_REJECTED', 2);
+
 /**
  * Return if the plugin supports $feature.
  *
@@ -137,6 +142,7 @@ function qratt_delete_instance($id) {
     if (!empty($meetings)) {
         list($insql, $params) = $DB->get_in_or_equal(array_keys($meetings));
         $DB->delete_records_select('qratt_attendance', "meetingid $insql", $params);
+        $DB->delete_records_select('qratt_excuses', "meetingid $insql", $params);
     }
     $DB->delete_records('qratt_meetings', array('qrattid' => $id));
 
@@ -275,6 +281,7 @@ function qratt_reset_userdata($data) {
         if (!empty($meetingids)) {
             list($meetinginsql, $meetingparams) = $DB->get_in_or_equal($meetingids);
             $DB->delete_records_select('qratt_attendance', "meetingid $meetinginsql", $meetingparams);
+            $DB->delete_records_select('qratt_excuses', "meetingid $meetinginsql", $meetingparams);
         }
 
         // Reset gradebook entries for each instance.
@@ -577,6 +584,16 @@ function qratt_extend_settings_navigation(settings_navigation $settingsnav, navi
             navigation_node::TYPE_SETTING,
             null,
             'mod_qratt_meetings'
+        );
+    }
+
+    if (has_capability('mod/qratt:manageattendances', $context)) {
+        $qrattnode->add(
+            get_string('excuserequests', 'mod_qratt'),
+            new moodle_url('/mod/qratt/excuse.php', array('id' => $page->cm->id, 'action' => 'manage')),
+            navigation_node::TYPE_SETTING,
+            null,
+            'mod_qratt_excuses'
         );
     }
 

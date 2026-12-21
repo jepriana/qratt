@@ -36,6 +36,20 @@ $PAGE->set_title(get_string('managestatuses', 'mod_qratt'));
 $PAGE->set_heading(get_string('managestatuses', 'mod_qratt'));
 
 if (data_submitted() && confirm_sesskey()) {
+    $recalc = optional_param('recalculate', 0, PARAM_BOOL);
+    if ($recalc) {
+        $qratts = $DB->get_records('qratt');
+        foreach ($qratts as $qratt) {
+            qratt_update_grades($qratt);
+        }
+        redirect(
+            new moodle_url('/mod/qratt/statuses.php'),
+            get_string('gradesrecalculated', 'mod_qratt', count($qratts)),
+            null,
+            \core\output\notification::NOTIFY_SUCCESS
+        );
+    }
+
     $descriptions = optional_param_array('description', array(), PARAM_TEXT);
     $grades = optional_param_array('grade', array(), PARAM_FLOAT);
     $visibles = optional_param_array('visible', array(), PARAM_INT);
@@ -131,8 +145,14 @@ foreach ($statuses as $status) {
 
 echo html_writer::table($table);
 echo html_writer::div(
-    html_writer::tag('button', get_string('savechanges'), array('type' => 'submit', 'class' => 'btn btn-primary')),
-    'mt-3'
+    html_writer::tag('button', get_string('savechanges'), array('type' => 'submit', 'class' => 'btn btn-primary me-2')) .
+    html_writer::tag('button', get_string('recalculategrades', 'mod_qratt'), array(
+        'type' => 'submit',
+        'name' => 'recalculate',
+        'value' => '1',
+        'class' => 'btn btn-outline-secondary',
+    )),
+    'mt-3 d-flex flex-wrap gap-2'
 );
 echo html_writer::end_tag('form');
 

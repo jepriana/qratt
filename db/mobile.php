@@ -41,6 +41,7 @@ $addons = [
             ['pluginname', 'mod_qratt'],
             ['overview', 'mod_qratt'],
             ['scanqrcode', 'mod_qratt'],
+            ['openwebscanner', 'mod_qratt'],
             ['activemeetingfound', 'mod_qratt'],
             ['noactivemeetings', 'mod_qratt'],
             ['attendancepercentage', 'mod_qratt'],

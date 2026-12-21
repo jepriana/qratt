@@ -42,6 +42,7 @@ class restore_qratt_activity_structure_step extends restore_activity_structure_s
         $paths[] = new restore_path_element('qratt_meeting', '/activity/qratt/meetings/meeting');
         if ($userinfo) {
             $paths[] = new restore_path_element('qratt_attendance', '/activity/qratt/meetings/meeting/attendances/attendance');
+            $paths[] = new restore_path_element('qratt_excuse', '/activity/qratt/meetings/meeting/excuses/excuse');
         }
 
         return $this->prepare_activity_structure($paths);
@@ -118,9 +119,33 @@ class restore_qratt_activity_structure_step extends restore_activity_structure_s
     }
 
     /**
+     * Process a qratt_excuses record.
+     *
+     * @param array $data Record data.
+     */
+    protected function process_qratt_excuse($data) {
+        global $DB;
+
+        $data = (object)$data;
+        $oldid = $data->id;
+        $data->meetingid = $this->get_new_parentid('qratt_meeting');
+        $data->userid = $this->get_mappingid('user', $data->userid);
+        if (empty($data->userid)) {
+            return;
+        }
+        $data->reviewerid = !empty($data->reviewerid) ? ($this->get_mappingid('user', $data->reviewerid) ?: null) : null;
+        $data->timecreated = $this->apply_date_offset($data->timecreated ?? time());
+        $data->timemodified = $this->apply_date_offset($data->timemodified ?? time());
+
+        $newitemid = $DB->insert_record('qratt_excuses', $data);
+        $this->set_mapping('qratt_excuse', $oldid, $newitemid, true);
+    }
+
+    /**
      * Execute after restore finishes.
      */
     protected function after_execute() {
         $this->add_related_files('mod_qratt', 'intro', null);
+        $this->add_related_files('mod_qratt', 'excuseattachment', 'qratt_excuse');
     }
 }

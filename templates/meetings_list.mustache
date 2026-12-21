@@ -1,0 +1,75 @@
+{{!
+    @template mod_qratt/meetings_list
+    Meetings management table with per-meeting attendance badges and pending excuse requests button.
+}}
+<div class="qratt-meetings-list">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle generaltable">
+            <thead>
+                <tr>
+                    <th>{{#str}}meetingnumber, mod_qratt{{/str}}</th>
+                    <th>{{#str}}topic, mod_qratt{{/str}}</th>
+                    <th>{{#str}}date, mod_qratt{{/str}}</th>
+                    <th>{{#str}}location, mod_qratt{{/str}}</th>
+                    <th>{{#str}}attendancecount, mod_qratt{{/str}}</th>
+                    <th>{{#str}}status, mod_qratt{{/str}}</th>
+                    <th>{{#str}}actions, mod_qratt{{/str}}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{#meetings}}
+                <tr>
+                    <td>{{meetingnumber}}</td>
+                    <td class="fw-semibold">{{topic}}</td>
+                    <td>{{meetingdate}}</td>
+                    <td>{{location}}</td>
+                    <td>
+                        <span class="badge {{attbadgeclass}}">{{presentcount}} / {{totalstudents}} ({{attpct}}%)</span>
+                    </td>
+                    <td>
+                        <span class="badge {{statusbadgeclass}}">{{statustext}}</span>
+                    </td>
+                    <td>
+                        <div class="d-flex flex-wrap gap-1">
+                            {{#isinactive}}
+                            <a href="{{activateurl}}" class="btn btn-primary btn-sm">{{#str}}activate, mod_qratt{{/str}}</a>
+                            {{/isinactive}}
+                            {{#isactive}}
+                            <a href="{{qrurl}}" class="btn btn-success btn-sm" target="_blank">{{#str}}showqr, mod_qratt{{/str}}</a>
+                            <a href="{{endurl}}" class="btn btn-warning btn-sm">{{#str}}endmeeting, mod_qratt{{/str}}</a>
+                            {{/isactive}}
+                            {{#canmanageatt}}
+                            <a href="{{attendanceurl}}" class="btn btn-info btn-sm">{{#str}}view, moodle{{/str}}</a>
+                            {{/canmanageatt}}
+                            <a href="{{editurl}}" class="btn btn-secondary btn-sm">{{#str}}edit, moodle{{/str}}</a>
+                            <a href="{{deleteurl}}"
+                               class="btn btn-danger btn-sm"
+                               data-confirmation="modal"
+                               data-confirmation-title-str='["deletemeeting", "mod_qratt"]'
+                               data-confirmation-content-str='["confirmdeletion", "mod_qratt"]'
+                               data-confirmation-yes-button-str='["delete", "moodle"]'>
+                                {{#str}}delete, moodle{{/str}}
+                            </a>
+                        </div>
+                    </td>
+                </tr>
+                {{/meetings}}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="action-buttons mt-3 d-flex flex-wrap align-items-center gap-2">
+        <a href="{{addurl}}" class="btn btn-primary">{{#str}}addmeeting, mod_qratt{{/str}}</a>
+        <a href="{{bulkaddurl}}" class="btn btn-outline-primary">{{#str}}bulkaddmeetings, mod_qratt{{/str}}</a>
+        {{#canmanageatt}}
+        <a href="{{excusesurl}}" class="btn btn-outline-info">
+            {{#str}}excuserequests, mod_qratt{{/str}}
+            {{#haspendingexcuses}}
+            <span class="badge text-bg-danger ms-1">{{pendingexcuses}}</span>
+            {{/haspendingexcuses}}
+        </a>
+        {{/canmanageatt}}
+        <a href="{{studentreporturl}}" class="btn btn-secondary" target="_blank">{{#str}}printstudentreport, mod_qratt{{/str}}</a>
+        <a href="{{teacherreporturl}}" class="btn btn-secondary" target="_blank">{{#str}}printteacherreport, mod_qratt{{/str}}</a>
+    </div>
+</div>

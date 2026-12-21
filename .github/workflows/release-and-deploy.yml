@@ -67,6 +67,11 @@ jobs:
               $dom = new DOMDocument();
               if (!$dom->load($f)) { fwrite(STDERR, "Invalid XML: $f\n"); exit(1); }
           }
+          $xml = simplexml_load_file("thirdpartylibs.xml");
+          foreach ($xml->library as $lib) {
+              $loc = (string)$lib->location;
+              if (!file_exists($loc)) { fwrite(STDERR, "Missing thirdpartylibs file: $loc\n"); exit(1); }
+          }
           '
 
       - name: Build Moodle-compliant ZIP archive

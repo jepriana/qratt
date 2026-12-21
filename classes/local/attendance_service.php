@@ -279,4 +279,137 @@ class attendance_service {
         $ip = $ip ?? getremoteaddr();
         return address_in_subnet($ip, $subnet);
     }
+
+    /**
+     * Get ordered attendance status definitions from qratt_statuses master table.
+     *
+     * @param bool $visibleonly Return only statuses marked visible.
+     * @return array List of status metadata arrays keyed by statusvalue.
+     */
+    public static function get_statuses(bool $visibleonly = true): array {
+        global $DB;
+
+        $defaults = [
+            QRATT_STATUS_PRESENT => [
+                'statusvalue' => QRATT_STATUS_PRESENT,
+                'label' => get_string('present', 'mod_qratt'),
+                'shortlabel' => 'P',
+                'badgeclass' => 'text-bg-success',
+                'outlineclass' => 'btn-outline-success',
+                'grade' => 1.0,
+                'visible' => 1,
+                'sortorder' => 1,
+            ],
+            QRATT_STATUS_LATE => [
+                'statusvalue' => QRATT_STATUS_LATE,
+                'label' => get_string('late', 'mod_qratt'),
+                'shortlabel' => 'L',
+                'badgeclass' => 'text-bg-warning',
+                'outlineclass' => 'btn-outline-warning',
+                'grade' => 0.5,
+                'visible' => 1,
+                'sortorder' => 2,
+            ],
+            QRATT_STATUS_EXCUSED => [
+                'statusvalue' => QRATT_STATUS_EXCUSED,
+                'label' => get_string('excused', 'mod_qratt'),
+                'shortlabel' => 'E',
+                'badgeclass' => 'text-bg-info',
+                'outlineclass' => 'btn-outline-info',
+                'grade' => 0.0,
+                'visible' => 1,
+                'sortorder' => 3,
+            ],
+            QRATT_STATUS_SICK => [
+                'statusvalue' => QRATT_STATUS_SICK,
+                'label' => get_string('sick', 'mod_qratt'),
+                'shortlabel' => 'S',
+                'badgeclass' => 'text-bg-primary',
+                'outlineclass' => 'btn-outline-primary',
+                'grade' => 0.0,
+                'visible' => 1,
+                'sortorder' => 4,
+            ],
+            QRATT_STATUS_ABSENT => [
+                'statusvalue' => QRATT_STATUS_ABSENT,
+                'label' => get_string('absent', 'mod_qratt'),
+                'shortlabel' => 'A',
+                'badgeclass' => 'text-bg-danger',
+                'outlineclass' => 'btn-outline-danger',
+                'grade' => 0.0,
+                'visible' => 1,
+                'sortorder' => 5,
+            ],
+        ];
+
+        $records = $DB->get_records('qratt_statuses', null, 'sortorder ASC, statusvalue ASC');
+        if (empty($records)) {
+            return $defaults;
+        }
+
+        $result = [];
+        foreach ($records as $rec) {
+            $val = (int)$rec->statusvalue;
+            if ($visibleonly && empty($rec->visible)) {
+                continue;
+            }
+            $base = $defaults[$val] ?? [
+                'statusvalue' => $val,
+                'label' => $rec->description,
+                'shortlabel' => strtoupper(substr((string)$rec->description, 0, 1)),
+                'badgeclass' => 'text-bg-secondary',
+                'outlineclass' => 'btn-outline-secondary',
+                'grade' => 0.0,
+                'visible' => 1,
+                'sortorder' => (int)$rec->sortorder,
+            ];
+            $base['label'] = !empty($rec->description) ? $rec->description : $base['label'];
+            $base['grade'] = (float)$rec->grade;
+            $base['visible'] = (int)$rec->visible;
+            $base['sortorder'] = (int)$rec->sortorder;
+            $result[$val] = $base;
+        }
+
+        return !empty($result) ? $result : $defaults;
+    }
+
+    /**
+     * Calculate Haversine distance in meters between two GPS coordinates.
+     *
+     * @param float $lat1 Latitude 1 (degrees).
+     * @param float $lng1 Longitude 1 (degrees).
+     * @param float $lat2 Latitude 2 (degrees).
+     * @param float $lng2 Longitude 2 (degrees).
+     * @return float Distance in meters.
+     */
+    public static function haversine_distance(float $lat1, float $lng1, float $lat2, float $lng2): float {
+        $earthradius = 6371000.0;
+        $dlat = deg2rad($lat2 - $lat1);
+        $dlng = deg2rad($lng2 - $lng1);
+        $a = sin($dlat / 2) * sin($dlat / 2) +
+            cos(deg2rad($lat1)) * cos(deg2rad($lat2)) *
+            sin($dlng / 2) * sin($dlng / 2);
+        $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
+        return $earthradius * $c;
+    }
+
+    /**
+     * Check whether the submitted GPS coordinates fall within the activity's allowed geolocation radius.
+     *
+     * @param \stdClass $qratt Activity instance record.
+     * @param float|null $lat Student latitude.
+     * @param float|null $lng Student longitude.
+     * @return bool True if geolocation is disabled or coordinates are within radius.
+     */
+    public static function is_location_allowed(\stdClass $qratt, ?float $lat, ?float $lng): bool {
+        $radius = isset($qratt->georadius) ? (int)$qratt->georadius : 0;
+        if ($radius <= 0 || $qratt->geolat === null || $qratt->geolng === null || $qratt->geolat === '' || $qratt->geolng === '') {
+            return true;
+        }
+        if ($lat === null || $lng === null) {
+            return false;
+        }
+        $distance = self::haversine_distance((float)$qratt->geolat, (float)$qratt->geolng, $lat, $lng);
+        return $distance <= $radius;
+    }
 }

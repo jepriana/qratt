@@ -122,11 +122,24 @@ class mod_qratt_mod_form extends moodleform_mod {
         $mform->setType('room', PARAM_TEXT);
         $mform->addHelpButton('room', 'room', 'qratt');
 
-        // Security section (optional subnet restriction).
+        // Security section (optional subnet & geolocation restriction).
         $mform->addElement('header', 'securitysection', get_string('securitysettings', 'qratt'));
         $mform->addElement('text', 'allowedsubnet', get_string('allowedsubnet', 'qratt'), array('size' => '64'));
         $mform->setType('allowedsubnet', PARAM_TEXT);
         $mform->addHelpButton('allowedsubnet', 'allowedsubnet', 'qratt');
+
+        $mform->addElement('text', 'geolat', get_string('geolat', 'qratt'), array('size' => '20'));
+        $mform->setType('geolat', PARAM_FLOAT);
+        $mform->addHelpButton('geolat', 'geolat', 'qratt');
+
+        $mform->addElement('text', 'geolng', get_string('geolng', 'qratt'), array('size' => '20'));
+        $mform->setType('geolng', PARAM_FLOAT);
+        $mform->addHelpButton('geolng', 'geolng', 'qratt');
+
+        $mform->addElement('text', 'georadius', get_string('georadius', 'qratt'), array('size' => '10'));
+        $mform->setType('georadius', PARAM_INT);
+        $mform->setDefault('georadius', 0);
+        $mform->addHelpButton('georadius', 'georadius', 'qratt');
 
         // Add standard grading elements.
         $this->standard_grading_coursemodule_elements();

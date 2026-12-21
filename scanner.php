@@ -46,12 +46,19 @@ if (file_exists($locallib)) {
     $PAGE->requires->js(new moodle_url('/mod/qratt/js/html5-qrcode.min.js'));
 }
 
+$georequired = (!empty($qratt->georadius) && (int)$qratt->georadius > 0 && $qratt->geolat !== null && $qratt->geolng !== null);
+
 $PAGE->requires->js_call_amd('mod_qratt/scanner', 'init', array(array(
     'invalidqrurl' => get_string('invalidqrurl', 'qratt'),
     'detectedmsg' => get_string('qrdetectedredirecting', 'qratt'),
     'invalidqr' => get_string('qrinvalid', 'qratt'),
     'camerarequired' => get_string('camerarequired', 'qratt'),
     'librarymissing' => get_string('scannerlibrarymissing', 'qratt'),
+    'georequired' => $georequired,
+    'geofetching' => get_string('geofetching', 'qratt'),
+    'geodenied' => get_string('error:geodenied', 'qratt'),
+    'torchon' => get_string('torchon', 'qratt'),
+    'torchoff' => get_string('torchoff', 'qratt'),
 )));
 
 echo $OUTPUT->header();

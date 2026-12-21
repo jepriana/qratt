@@ -1,9 +1,16 @@
 {{!
     @template mod_qratt/scanner
-    Mobile-first camera QR scanner with collapsible manual URL entry fallback.
+    Mobile-first camera QR scanner with camera switcher, torch toggle, and collapsible manual URL fallback.
 }}
 <div class="qr-scanner-container mx-auto" style="max-width: 560px;">
     <p class="scanner-info text-muted mb-3">{{#str}}scannerinfo, mod_qratt{{/str}}</p>
+
+    <div class="d-flex flex-wrap justify-content-center align-items-center gap-2 mb-3">
+        <select id="camera-select" class="form-select form-select-sm d-none" style="max-width: 260px;" aria-label="{{#str}}selectcamera, mod_qratt{{/str}}"></select>
+        <button type="button" id="torch-toggle-btn" class="btn btn-outline-secondary btn-sm d-none">
+            {{#str}}torchon, mod_qratt{{/str}}
+        </button>
+    </div>
 
     <div class="qr-viewfinder-wrap position-relative mx-auto mb-3">
         <div id="qr-reader" class="qr-reader"></div>

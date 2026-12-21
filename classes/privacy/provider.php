@@ -63,6 +63,17 @@ class provider implements
             'teacherid' => 'privacy:metadata:qratt_meetings:teacherid',
         ], 'privacy:metadata:qratt_meetings');
 
+        $collection->add_database_table('qratt_excuses', [
+            'userid' => 'privacy:metadata:qratt_excuses:userid',
+            'requestedstatus' => 'privacy:metadata:qratt_excuses:requestedstatus',
+            'reason' => 'privacy:metadata:qratt_excuses:reason',
+            'approvalstatus' => 'privacy:metadata:qratt_excuses:approvalstatus',
+            'reviewerid' => 'privacy:metadata:qratt_excuses:reviewerid',
+            'timecreated' => 'privacy:metadata:qratt_excuses:timecreated',
+        ], 'privacy:metadata:qratt_excuses');
+
+        $collection->add_subsystem_link('core_files', [], 'privacy:metadata:core_files');
+
         return $collection;
     }
 
@@ -82,13 +93,16 @@ class provider implements
                   JOIN {qratt} q ON q.id = cm.instance
                   JOIN {qratt_meetings} qm ON qm.qrattid = q.id
              LEFT JOIN {qratt_attendance} qa ON qa.meetingid = qm.id
-                 WHERE qa.userid = :userid1 OR qm.teacherid = :userid2";
+             LEFT JOIN {qratt_excuses} qe ON qe.meetingid = qm.id
+                 WHERE qa.userid = :userid1 OR qm.teacherid = :userid2 OR qe.userid = :userid3 OR qe.reviewerid = :userid4";
 
         $contextlist->add_from_sql($sql, [
             'contextlevel' => CONTEXT_MODULE,
             'modname' => 'qratt',
             'userid1' => $userid,
             'userid2' => $userid,
+            'userid3' => $userid,
+            'userid4' => $userid,
         ]);
 
         return $contextlist;
@@ -199,7 +213,10 @@ class provider implements
         if (!empty($meetings)) {
             list($insql, $params) = $DB->get_in_or_equal(array_keys($meetings));
             $DB->delete_records_select('qratt_attendance', "meetingid {$insql}", $params);
+            $DB->delete_records_select('qratt_excuses', "meetingid {$insql}", $params);
         }
+        $fs = get_file_storage();
+        $fs->delete_area_files($context->id, 'mod_qratt', 'excuseattachment');
     }
 
     /**
@@ -228,6 +245,14 @@ class provider implements
                 list($insql, $params) = $DB->get_in_or_equal(array_keys($meetings), SQL_PARAMS_NAMED);
                 $params['userid'] = $userid;
                 $DB->delete_records_select('qratt_attendance', "meetingid {$insql} AND userid = :userid", $params);
+                $excuses = $DB->get_records_select('qratt_excuses', "meetingid {$insql} AND userid = :userid", $params, '', 'id');
+                if (!empty($excuses)) {
+                    $fs = get_file_storage();
+                    foreach ($excuses as $ex) {
+                        $fs->delete_area_files($context->id, 'mod_qratt', 'excuseattachment', $ex->id);
+                    }
+                    $DB->delete_records_select('qratt_excuses', "meetingid {$insql} AND userid = :userid", $params);
+                }
             }
             // Clear teacherid references for this user in meetings.
             $DB->set_field('qratt_meetings', 'teacherid', null, ['qrattid' => $cm->instance, 'teacherid' => $userid]);

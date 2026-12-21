@@ -4,6 +4,22 @@ All notable changes to the **QR Attendance (`mod_qratt`)** Moodle plugin will be
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-22
+
+### Added
+- **Sick / Excused Leave Request Workflow (`excuse.php`, `qratt_excuses`):** Students can submit Sick or Excused requests with optional PDF/image supporting documents (`excuseattachment` filearea); lecturers review, approve, or reject requests from a dedicated queue with automatic attendance, Gradebook, Completion, and Moodle Messaging updates.
+- **Moodle Messaging API (`db/messages.php`) & Weekly At-Risk Notifier:** Added `atrisk_alert` and `excuse_decision` message providers and scheduled task `\mod_qratt\task\notify_at_risk_students`.
+- **Optional Geolocation Proximity Verification:** Added `geolat`, `geolng`, and `georadius` settings per activity with Haversine distance verification in `attendance_service::is_location_allowed()` and browser GPS capture in `scanner.js`.
+- **Camera Switcher & Flashlight Toggle:** Upgraded `amd/src/scanner.js` and `templates/scanner.mustache` with multi-camera selection and torch control.
+- **Per-Meeting Attendance Badges & Mustache Table:** Migrated meetings list to `templates/meetings_list.mustache` with live `present/total (%)` badges and pending excuse request counters.
+- **Dynamic Status Engine & Gradebook Recalculation:** Wired `attendance_service::get_statuses()` across manual attendance and added a "Recalculate Gradebook for All Activities" action in `statuses.php`.
+- **Native Moodle Mobile QR Scanner:** Added `CoreUtilsProvider.scanQR()` handler in `classes/output/mobile.php` and `templates/mobile_view_page.mustache`.
+- **Behat & PHPUnit Tests:** Added `tests/behat/qratt_basic.feature` and `tests/excuse_and_geo_test.php`.
+
+### Security
+- Added server-side enrolled-student and status-code whitelist validation in `meetings.php` `saveattendance`.
+- Extended `pluginfile.php`, Privacy API (`classes/privacy/provider.php`), Backup/Restore (`backup/moodle2/`), and Course Reset to fully cover `qratt_excuses` and `excuseattachment` files.
+
 ## [2.2.1] - 2026-12-22
 
 ### Added
